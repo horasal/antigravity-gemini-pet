@@ -1,3 +1,4 @@
+use crate::i18n::Lang;
 use std::collections::VecDeque;
 use std::time::Instant;
 
@@ -101,6 +102,89 @@ pub fn normalize_zh_punctuation(input: &str) -> String {
     joined
         .replace(ELLIPSIS_TOKEN, "……")
         .replace(EMDASH_TOKEN, "——")
+}
+
+/// Deterministic English punctuation & spacing normalizer.
+/// Cleans artifacts from optional empty CFG branches while protecting `...` and `—`.
+pub fn normalize_en_punctuation(input: &str) -> String {
+    let masked = input
+        .replace("...", &ELLIPSIS_TOKEN.to_string())
+        .replace('—', &EMDASH_TOKEN.to_string());
+
+    let raw_chars: Vec<char> = masked.chars().collect();
+    let mut spaced: Vec<char> = Vec::with_capacity(raw_chars.len());
+    for &ch in &raw_chars {
+        if ch.is_ascii_whitespace() {
+            if let Some(&prev) = spaced.last() {
+                if prev != ' ' {
+                    spaced.push(' ');
+                }
+            }
+        } else {
+            spaced.push(ch);
+        }
+    }
+    while spaced.last() == Some(&' ') {
+        spaced.pop();
+    }
+
+    let is_en_weak = |c: char| matches!(c, ',' | ';' | ':');
+    let is_en_term = |c: char| matches!(c, '.' | '!' | '?');
+    let is_en_punct = |c: char| is_en_weak(c) || is_en_term(c);
+
+    let mut clean: Vec<char> = Vec::with_capacity(spaced.len());
+    for ch in spaced {
+        if clean.is_empty() && (is_en_punct(ch) || ch == ' ') {
+            continue;
+        }
+        if ch == ' ' {
+            clean.push(' ');
+            continue;
+        }
+        // Drop space immediately before closing/trailing punctuation
+        if is_en_punct(ch) && clean.last() == Some(&' ') {
+            clean.pop();
+        }
+        if let Some(&prev) = clean.last() {
+            if is_en_weak(prev) && is_en_weak(ch) {
+                continue;
+            }
+            if is_en_weak(prev) && is_en_term(ch) {
+                clean.pop();
+                clean.push(ch);
+                continue;
+            }
+            if is_en_term(prev) && is_en_weak(ch) {
+                continue;
+            }
+            if prev == ch && (is_en_term(ch) || ch == '.') {
+                continue;
+            }
+            // Ensure readable space after comma/bang/question/semicolon (never split file.ext or decimals with '.')
+            let needs_space = matches!(prev, ',' | '!' | '?' | ';')
+                || (prev == ':' && ch.is_ascii_alphabetic());
+            if needs_space && (ch.is_ascii_alphanumeric() || matches!(ch, '(' | '\'' | '"')) {
+                clean.push(' ');
+            }
+        }
+        clean.push(ch);
+    }
+
+    while clean.last().copied().map(is_en_weak).unwrap_or(false) || clean.last() == Some(&' ') {
+        clean.pop();
+    }
+
+    let joined: String = clean.into_iter().collect();
+    joined
+        .replace(ELLIPSIS_TOKEN, "...")
+        .replace(EMDASH_TOKEN, "—")
+}
+
+pub fn normalize_punctuation(input: &str, lang: Lang) -> String {
+    match lang {
+        Lang::Zh => normalize_zh_punctuation(input),
+        Lang::En => normalize_en_punctuation(input),
+    }
 }
 
 fn normalize_prefix_key(s: &str, max_chars: usize) -> String {
@@ -224,6 +308,19 @@ mod tests {
             "嗯……这个 main.rs 文件——真是太棒了。"
         );
         assert_eq!(normalize_zh_punctuation("，。测试，"), "测试");
+    }
+
+    #[test]
+    fn normalizes_english_punctuation_and_preserves_word_spacing() {
+        assert_eq!(
+            normalize_en_punctuation(", ,   Hello   world , ! "),
+            "Hello world!"
+        );
+        assert_eq!(
+            normalize_en_punctuation("Hmm...   this main.rs file —  still broken ,."),
+            "Hmm... this main.rs file — still broken."
+        );
+        assert_eq!(normalize_en_punctuation("Hey,ready now!next"), "Hey, ready now! next");
     }
 
     #[test]

@@ -5,8 +5,9 @@ pub mod rules;
 use crate::dialogue::grammar::{
     ChoiceDef, CompiledChoice, ExpansionCtx, GrammarRequest, compile_and_validate_grammar,
 };
-use crate::dialogue::postprocess::{AttentionBudget, normalize_zh_punctuation};
+use crate::dialogue::postprocess::{AttentionBudget, normalize_punctuation};
 use crate::dialogue::rules::{Rule, RuleMatcherState};
+use crate::i18n::{Lang, infer_corpus_lang};
 use crate::pack_source::PackSource;
 use crate::state::{Expression, FactBag};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -77,6 +78,7 @@ pub struct DialogueEngine {
     budget: AttentionBudget,
     recent_templates: VecDeque<String>,
     origin: CorpusOrigin,
+    lang: Lang,
     dirty_flag: Arc<Mutex<bool>>,
     _watcher: Option<RecommendedWatcher>,
 }
@@ -85,25 +87,44 @@ impl DialogueEngine {
     #[cfg(test)]
     pub fn load(path: &Path) -> Result<Self, String> {
         let origin = CorpusOrigin::File(path.to_path_buf());
-        Self::from_origin(origin)
+        let lang = infer_corpus_lang(&origin.display_label(), Lang::Zh);
+        Self::from_origin(origin, lang)
     }
 
+    #[allow(dead_code)]
     pub fn load_from_pack(
         pack: &PackSource,
         pack_dialogue_rel: Option<&str>,
         external_override: Option<&Path>,
         fallback_path: &Path,
     ) -> Result<Self, String> {
+        Self::load_from_pack_for_lang(pack, pack_dialogue_rel, external_override, fallback_path, Lang::Zh)
+    }
+
+    pub fn load_from_pack_for_lang(
+        pack: &PackSource,
+        pack_dialogue_rel: Option<&str>,
+        external_override: Option<&Path>,
+        fallback_path: &Path,
+        lang: Lang,
+    ) -> Result<Self, String> {
         if let Some(ext) = external_override {
             if ext.exists() {
-                return Self::from_origin(CorpusOrigin::File(ext.to_path_buf()));
+                let origin = CorpusOrigin::File(ext.to_path_buf());
+                let resolved = infer_corpus_lang(&origin.display_label(), lang);
+                return Self::from_origin(origin, resolved);
             }
         }
         let chosen_rel = pack_dialogue_rel
             .filter(|rel| pack.exists(rel))
             .or_else(|| {
-                let def = "dialogue/zh_cn_hakimi.toml";
-                pack.exists(def).then_some(def)
+                if lang == Lang::En && pack.exists("dialogue/en_hakimi.toml") {
+                    Some("dialogue/en_hakimi.toml")
+                } else if pack.exists("dialogue/zh_cn_hakimi.toml") {
+                    Some("dialogue/zh_cn_hakimi.toml")
+                } else {
+                    None
+                }
             });
 
         if let Some(rel) = chosen_rel {
@@ -114,13 +135,16 @@ impl DialogueEngine {
                     entry: rel.to_string(),
                 },
             };
-            return Self::from_origin(origin);
+            let resolved = infer_corpus_lang(rel, lang);
+            return Self::from_origin(origin, resolved);
         }
 
-        Self::from_origin(CorpusOrigin::File(fallback_path.to_path_buf()))
+        let origin = CorpusOrigin::File(fallback_path.to_path_buf());
+        let resolved = infer_corpus_lang(&origin.display_label(), lang);
+        Self::from_origin(origin, resolved)
     }
 
-    fn from_origin(origin: CorpusOrigin) -> Result<Self, String> {
+    fn from_origin(origin: CorpusOrigin, lang: Lang) -> Result<Self, String> {
         let corpus = load_corpus_origin(&origin)?;
         let dirty_flag = Arc::new(Mutex::new(false));
         let watcher = start_hot_reload_watcher(origin.watch_path(), Arc::clone(&dirty_flag));
@@ -131,6 +155,7 @@ impl DialogueEngine {
             budget: AttentionBudget::new(),
             recent_templates: VecDeque::with_capacity(180),
             origin,
+            lang,
             dirty_flag,
             _watcher: watcher,
         })
@@ -196,23 +221,24 @@ impl DialogueEngine {
             *history_counts.entry(tpl.clone()).or_insert(0) += 1;
         }
 
-        let req = GrammarRequest::from_fact_bag(bag);
+        let req = GrammarRequest::from_fact_bag_for_lang(bag, self.lang);
         let mut chosen_text: Option<String> = None;
         let mut chosen_templates: Vec<String> = Vec::new();
         let mut prefix_collision_fallback: Option<(String, Vec<String>)> = None;
         let mut least_recent_fallback: Option<(String, Vec<String>, usize)> = None;
+        let prefix_chars = if self.lang == Lang::En { 10 } else { 5 };
 
         // Roll up to 24 candidates with cross-turn recency damping + prefix anti-repetition
         for _ in 0..24 {
             let mut ctx =
                 ExpansionCtx::new_with_history(&self.corpus.grammar, &req, &history_counts, &mut rng);
             let raw = ctx.expand_symbol(&rule.entry, 0);
-            let clean = normalize_zh_punctuation(&raw);
+            let clean = normalize_punctuation(&raw, self.lang);
             if clean.is_empty() {
                 continue;
             }
             if !self.budget.is_recent(&clean) {
-                if !self.budget.shares_recent_prefix(&clean, 6, 5) {
+                if !self.budget.shares_recent_prefix(&clean, 6, prefix_chars) {
                     chosen_text = Some(clean);
                     chosen_templates = ctx.used_templates.into_iter().collect();
                     break;
@@ -329,7 +355,12 @@ mod tests {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("assets")
             .join("dialogue");
-        for name in ["zh_cn_hakimi.toml", "zh_cn_wuning.toml"] {
+        for name in [
+            "zh_cn_hakimi.toml",
+            "en_hakimi.toml",
+            "zh_cn_wuning.toml",
+            "en_wuning.toml",
+        ] {
             let path = dir.join(name);
             let compiled = load_corpus_file(&path)
                 .unwrap_or_else(|e| panic!("{name} failed AST compile/validation: {e}"));
@@ -772,6 +803,68 @@ entry_v2 = ["热重载ZIP的第二版台词"]
                     wu.text
                 );
             }
+        }
+    }
+
+    #[test]
+    fn english_corpora_generate_clean_distinct_voice_and_settings_events() {
+        use std::collections::HashSet;
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join("dialogue");
+        let mut hakimi = DialogueEngine::load(&root.join("en_hakimi.toml")).expect("en_hakimi load");
+        let mut wuning = DialogueEngine::load(&root.join("en_wuning.toml")).expect("en_wuning load");
+
+        let mut agg = FactAggregator::new();
+        agg.lang_stack = "rust".into();
+        agg.project_name = "SilverCase".into();
+        agg.model_short = "Hydrogen".into();
+        agg.active_step = "Inspect alibi".into();
+        agg.step_done = 2;
+        agg.step_total = 5;
+
+        let click_bag = agg.snapshot("UserClick");
+        let mut h_seen = HashSet::new();
+        let mut w_seen = HashSet::new();
+        let t0 = Instant::now();
+        for i in 0..12u64 {
+            let t = t0 + std::time::Duration::from_secs(10 * i);
+            let hu = hakimi.generate_at(&click_bag, true, t).expect("en hakimi UserClick");
+            let wu = wuning.generate_at(&click_bag, true, t).expect("en wuning UserClick");
+            assert!(!hu.text.contains('`'), "raw backtick in hakimi en: {}", hu.text);
+            assert!(!wu.text.contains('`'), "raw backtick in wuning en: {}", wu.text);
+            assert!(!wu.text.to_ascii_lowercase().contains("nya"));
+            assert!(!wu.text.to_ascii_lowercase().contains("hakimi"));
+            h_seen.insert(hu.text);
+            w_seen.insert(wu.text);
+        }
+        assert!(h_seen.len() >= 8, "expected >=8 distinct en hakimi click lines, got {}", h_seen.len());
+        assert!(w_seen.len() >= 7, "expected >=7 distinct en wuning click lines, got {}", w_seen.len());
+
+        for ev in [
+            "SessionStart",
+            "PreToolUse",
+            "Stop",
+            "UserHeadpat",
+            "WindowShake",
+            "StayPutOn",
+            "StayPutOff",
+            "FocusAgyOk",
+            "FocusAgyMissing",
+            "AlwaysOnTopOn",
+            "AlwaysOnTopOff",
+            "PerchOn",
+            "PerchOff",
+            "FollowActiveOn",
+            "FollowActiveOff",
+            "DialogueReloaded",
+        ] {
+            let bag = agg.snapshot(ev);
+            let hu = hakimi.generate(&bag, true).unwrap_or_else(|| panic!("en hakimi missing {ev}"));
+            let wu = wuning.generate(&bag, true).unwrap_or_else(|| panic!("en wuning missing {ev}"));
+            assert!(!hu.text.is_empty());
+            assert!(!wu.text.is_empty());
+            assert_ne!(hu.text, wu.text);
         }
     }
 }

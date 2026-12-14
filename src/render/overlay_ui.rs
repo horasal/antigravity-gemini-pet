@@ -1,3 +1,6 @@
+use crate::i18n::{
+    self, Lang,
+};
 use crate::pack_source::PackSource;
 use crate::puppet::{PET_ANCHOR_X, PET_SEAT_Y, WINDOW_W};
 use crate::rig_schema::{UiAssetsConfig, UiThemeConfig};
@@ -372,6 +375,7 @@ pub struct OverlayUiRasterizer {
     font_system: FontSystem,
     swash_cache: SwashCache,
     skin: LoadedUiSkin,
+    lang: Lang,
     last_bubble_key: (String, UiSide),
     bubble_cache: Option<CachedPixmap>,
     last_menu_key: (Option<QuickAction>, bool, bool, bool),
@@ -395,6 +399,7 @@ impl OverlayUiRasterizer {
         fonts_dir: &Path,
         pack: &PackSource,
         ui_cfg: Option<&UiAssetsConfig>,
+        lang: Lang,
     ) -> Self {
         let font_system = build_font_system(fonts_dir);
         let skin = LoadedUiSkin::load(pack, ui_cfg);
@@ -402,6 +407,7 @@ impl OverlayUiRasterizer {
             font_system,
             swash_cache: SwashCache::new(),
             skin,
+            lang,
             last_bubble_key: (String::new(), UiSide::Right),
             bubble_cache: None,
             last_menu_key: (None, false, true, false),
@@ -411,6 +417,16 @@ impl OverlayUiRasterizer {
             last_perch_hint_key: None,
             perch_hint_cache: None,
             version_counter: 1,
+        }
+    }
+
+    pub fn set_lang(&mut self, lang: Lang) {
+        if self.lang != lang {
+            self.lang = lang;
+            self.bubble_cache = None;
+            self.menu_cache = None;
+            self.hud_cache = None;
+            self.perch_hint_cache = None;
         }
     }
 
@@ -509,7 +525,8 @@ impl OverlayUiRasterizer {
             return;
         }
         let key = format!(
-            "{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{:?}:{:?}:{:?}:{:?}:{:?}:{expanded}",
+            "{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{:?}:{:?}:{:?}:{:?}:{:?}:{expanded}",
+            self.lang.code(),
             metrics.has_data,
             metrics.model_short,
             metrics.thinking_effort,
@@ -715,7 +732,7 @@ impl OverlayUiRasterizer {
                 QuickAction::ToggleStayPut,
                 0,
                 0,
-                if stay_put { "允许漫游" } else { "待在原地" },
+                i18n::menu_stay_put(stay_put, self.lang),
                 self.skin.icon_stay.clone(),
                 stay_put,
             ),
@@ -723,7 +740,7 @@ impl OverlayUiRasterizer {
                 QuickAction::FocusAgy,
                 1,
                 0,
-                "唤起AGY",
+                i18n::menu_focus_agy(self.lang),
                 self.skin.icon_agy.clone(),
                 false,
             ),
@@ -731,7 +748,7 @@ impl OverlayUiRasterizer {
                 QuickAction::ToggleRings,
                 0,
                 1,
-                if show_rings { "隐藏HUD" } else { "显示HUD" },
+                i18n::menu_toggle_hud(show_rings, self.lang),
                 self.skin.icon_hud.clone(),
                 false,
             ),
@@ -739,7 +756,7 @@ impl OverlayUiRasterizer {
                 QuickAction::ToggleSleep,
                 1,
                 1,
-                if sleeping { "唤醒她" } else { "休眠" },
+                i18n::menu_toggle_sleep(sleeping, self.lang),
                 self.skin.icon_sleep.clone(),
                 false,
             ),
@@ -843,13 +860,16 @@ impl OverlayUiRasterizer {
     ) -> (Pixmap, f32, f32) {
         let has_ctx = metrics.has_data;
         let has_q = quota.available;
-        let footer_text = build_hud_footer(metrics);
+        let footer_text = build_hud_footer(metrics, self.lang);
         let has_footer = !footer_text.is_empty();
 
         let mut detail_rows: Vec<(String, String)> = Vec::new();
         if expanded {
             if has_ctx {
-                detail_rows.push(("工具调用".into(), format!("{} 次", metrics.tool_calls_count)));
+                detail_rows.push((
+                    i18n::hud_detail_tools_label(self.lang).into(),
+                    i18n::hud_detail_tools_value(metrics.tool_calls_count, self.lang),
+                ));
                 let out_k = if metrics.total_output_tokens >= 1000 {
                     metrics.total_output_tokens / 1000
                 } else if metrics.total_output_tokens > 0 {
@@ -858,21 +878,27 @@ impl OverlayUiRasterizer {
                     0
                 };
                 detail_rows.push((
-                    "输入 / 输出".into(),
+                    i18n::hud_detail_io_label(self.lang).into(),
                     format!("{}K / {}K", metrics.input_tokens / 1000, out_k),
                 ));
             }
             if let Some(tp5) = quota.third_party_5h {
                 let p5 = (tp5 * 100.0).round() as i32;
                 let pw = ((quota.third_party_weekly.unwrap_or(1.0)) * 100.0).round() as i32;
-                detail_rows.push(("3P 5h / 周".into(), format!("{p5}% / {pw}%")));
+                detail_rows.push((
+                    i18n::hud_detail_3p_label(self.lang).into(),
+                    format!("{p5}% / {pw}%"),
+                ));
             } else if metrics.today_sessions > 0 {
                 detail_rows.push((
-                    "会话 活跃/今日".into(),
+                    i18n::hud_detail_sessions_label(self.lang).into(),
                     format!("{} / {}", metrics.active_sessions, metrics.today_sessions),
                 ));
             } else if let Some(wr) = &quota.gemini_weekly_reset {
-                detail_rows.push(("周限重置".into(), wr.clone()));
+                detail_rows.push((
+                    i18n::hud_detail_weekly_reset_label(self.lang).into(),
+                    i18n::localize_reset_label(wr, self.lang).into(),
+                ));
             }
         }
 
@@ -960,9 +986,9 @@ impl OverlayUiRasterizer {
         let model_x = 32.5;
 
         let right_badge = if !metrics.thinking_effort.is_empty() {
-            metrics.thinking_effort.clone()
+            i18n::localize_effort(&metrics.thinking_effort, self.lang)
         } else if metrics.active_sessions > 1 {
-            format!("{}会话", metrics.active_sessions)
+            i18n::hud_active_sessions_badge(metrics.active_sessions, self.lang)
         } else {
             String::new()
         };
@@ -1172,11 +1198,13 @@ impl OverlayUiRasterizer {
                 true,
             );
 
-            let hero_5h = if reset.is_empty() { "余量" } else { reset };
-            let sub_weekly = match qw {
-                Some(w_pct) => format!("周限 {w_pct}%"),
-                None => "周限 —".into(),
+            let reset_loc = i18n::localize_reset_label(reset, self.lang);
+            let hero_5h = if reset_loc.is_empty() {
+                i18n::hero_5h_fallback(self.lang)
+            } else {
+                reset_loc
             };
+            let sub_weekly = i18n::hud_weekly_label(qw, self.lang);
             let sub_col = if qw.is_some_and(|w_pct| w_pct <= 25) {
                 ResolvedUiTheme::ct(theme.ring_warn)
             } else {
@@ -1388,8 +1416,12 @@ impl OverlayUiRasterizer {
             }
         }
 
-        let label = if locked { "松手坐下" } else { "靠近窗顶可坐下" };
-        let pill_w = if locked { 66.0 } else { 96.0 };
+        let label = i18n::perch_hint_label(locked, self.lang);
+        let pill_w = match (self.lang, locked) {
+            (Lang::Zh, true) => 66.0,
+            (Lang::Zh, false) => 96.0,
+            (Lang::En, _) => 96.0,
+        };
         let pill_h = 17.0;
         let pill_x = (w_log - pill_w) * 0.5;
         let pill_y = bar_y + 5.5;
@@ -1638,13 +1670,14 @@ impl OverlayUiRasterizer {
     }
 }
 
-fn build_hud_footer(metrics: &TranscriptMetrics) -> String {
+fn build_hud_footer(metrics: &TranscriptMetrics, lang: Lang) -> String {
     if metrics.is_running && !metrics.live_status.is_empty() {
-        truncate_display_width(&metrics.live_status, 22)
+        let localized = i18n::localize_live_status(&metrics.live_status, lang);
+        truncate_display_width(&localized, 22)
     } else if !metrics.session_title.is_empty() {
         truncate_display_width(&metrics.session_title, 22)
     } else if metrics.today_sessions > 0 {
-        format!("今日 {} 会话", metrics.today_sessions)
+        i18n::hud_today_sessions_footer(metrics.today_sessions, lang)
     } else {
         String::new()
     }
@@ -1995,15 +2028,18 @@ mod tests {
             is_running: false,
             ..Default::default()
         };
-        let f1 = build_hud_footer(&m);
+        let f1 = build_hud_footer(&m, Lang::Zh);
         assert!(!f1.contains('·'));
         assert!(!f1.contains("工"));
 
         m.is_running = true;
         m.live_status = "Running unit tests offline".into();
-        let f2 = build_hud_footer(&m);
+        let f2 = build_hud_footer(&m, Lang::Zh);
         assert!(!f2.contains('·'));
         assert!(f2.ends_with('…'));
+
+        m.live_status = "思考中…".into();
+        assert_eq!(build_hud_footer(&m, Lang::En), "Thinking…");
     }
 
     #[test]

@@ -4,6 +4,7 @@ use crate::config::AppConfig;
 use crate::daemon::tray::{TrayAction, TrayHandle, init_tray};
 use crate::dialogue::DialogueEngine;
 use crate::hook::{HookEventKind, HookPayload};
+use crate::i18n::{self, LangSetting};
 use crate::ipc::server::{PipeServerGuard, start_pipe_server};
 use crate::pack_source::PackSource;
 use crate::platform::{
@@ -149,6 +150,7 @@ impl HeadpatDetector {
 
 pub fn run_daemon() -> Result<(), String> {
     let config = AppConfig::load_or_default();
+    let lang = config.resolved_lang();
     let search_dirs = config.pack_search_dirs();
     let pack_path = config.resolve_pack_dir();
     let fonts_dir = config.resolve_fonts_dir();
@@ -161,15 +163,16 @@ pub fn run_daemon() -> Result<(), String> {
         .unwrap_or("icon.png");
     let pack_display_name = manifest
         .as_ref()
-        .map(|m| m.name.as_str())
+        .map(|m| m.display_name(lang))
         .unwrap_or(&config.active_pack);
 
     let assets = PuppetAssets::load_from_source(&pack_source)?;
-    let dialogue = DialogueEngine::load_from_pack(
+    let dialogue = DialogueEngine::load_from_pack_for_lang(
         &pack_source,
-        manifest.as_ref().and_then(|m| m.dialogue.as_deref()),
+        manifest.as_ref().and_then(|m| m.dialogue_for(lang)),
         config.dialogue_path.as_deref(),
-        &config.resolve_default_dialogue_path(),
+        &config.resolve_default_dialogue_path_for(lang),
+        lang,
     )?;
 
     let event_loop = EventLoop::<AppEvent>::with_user_event()
@@ -183,6 +186,7 @@ pub fn run_daemon() -> Result<(), String> {
         pack_display_name,
         &search_dirs,
         &config,
+        lang,
         proxy.clone(),
     )?;
     let _pipe_guard = {
@@ -319,8 +323,9 @@ impl DaemonApp {
         agg.update_metrics(&transcript.metrics);
         let initial_session_title = transcript.metrics.session_title.clone();
         let quota = QuotaTracker::new(config.agy_bin.clone());
+        let lang = config.resolved_lang();
         let ui_raster =
-            OverlayUiRasterizer::new_from_source(fonts_dir, pack, assets.rig.ui.as_ref());
+            OverlayUiRasterizer::new_from_source(fonts_dir, pack, assets.rig.ui.as_ref(), lang);
         let now = Instant::now();
         let last_layout = compute_ui_layout(
             PET_ANCHOR_X as i32,
@@ -987,22 +992,25 @@ impl DaemonApp {
             }
             self.stroll_target_x = None;
             self.perch_anchor_x = self.perch_rel_x;
+            let lang = self.config.resolved_lang();
             self.speak_or_fallback(
                 "StayPutOn",
-                "已开启待在原地，暂时不会乱跑了。",
+                i18n::fallback_stay_put(true, lang),
                 3,
             );
         } else {
+            let lang = self.config.resolved_lang();
             self.next_idle_play_at = Instant::now() + Duration::from_secs(12);
             self.speak_or_fallback(
                 "StayPutOff",
-                "已允许漫游，稍后继续自由活动。",
+                i18n::fallback_stay_put(false, lang),
                 3,
             );
         }
     }
 
     fn handle_quick_action(&mut self, action: QuickAction) {
+        let lang = self.config.resolved_lang();
         match action {
             QuickAction::ToggleStayPut => {
                 self.toggle_stay_put();
@@ -1012,13 +1020,13 @@ impl DaemonApp {
                 if self.platform.focus_antigravity() {
                     self.speak_or_fallback(
                         "FocusAgyOk",
-                        "已为你切回 Antigravity 窗口。",
+                        i18n::fallback_focus_agy(true, lang),
                         3,
                     );
                 } else {
                     self.speak_or_fallback(
                         "FocusAgyMissing",
-                        "桌面没找到正在运行的 Antigravity 窗口。",
+                        i18n::fallback_focus_agy(false, lang),
                         4,
                     );
                 }
@@ -1057,11 +1065,12 @@ impl DaemonApp {
                 }
             });
 
+        let lang = self.config.resolved_lang();
         let pack_source = match PackSource::open(&target_path) {
             Ok(s) => s,
             Err(e) => {
                 tracing::warn!("Failed to open pack {pack_id}: {e}");
-                self.show_custom_bubble(format!("切换角色包失败：{e}"), 4);
+                self.show_custom_bubble(i18n::fallback_switch_pack_err(&e, lang), 4);
                 return;
             }
         };
@@ -1082,11 +1091,12 @@ impl DaemonApp {
                 self.assets = new_assets;
 
                 let manifest = load_pack_manifest(&pack_source).ok();
-                if let Ok(d) = DialogueEngine::load_from_pack(
+                if let Ok(d) = DialogueEngine::load_from_pack_for_lang(
                     &pack_source,
-                    manifest.as_ref().and_then(|m| m.dialogue.as_deref()),
+                    manifest.as_ref().and_then(|m| m.dialogue_for(lang)),
                     self.config.dialogue_path.as_deref(),
-                    &self.config.resolve_default_dialogue_path(),
+                    &self.config.resolve_default_dialogue_path_for(lang),
+                    lang,
                 ) {
                     self.dialogue = d;
                 }
@@ -1096,14 +1106,14 @@ impl DaemonApp {
                     .unwrap_or("icon.png");
                 let display_name = manifest
                     .as_ref()
-                    .map(|m| m.name.clone())
+                    .map(|m| m.display_name(lang).to_string())
                     .unwrap_or_else(|| pack_id.into());
                 self._tray.update_pack_identity(
                     &pack_source,
                     pack_icon_rel,
                     &self.config.active_pack,
                     &display_name,
-                    &search_dirs,
+                    lang,
                 );
                 self._tray.sync_config_checks(&self.config);
                 self.menu_open = false;
@@ -1112,17 +1122,54 @@ impl DaemonApp {
                 self.puppet.trigger_bounce(-1.6);
                 self.speak("SessionStart", true);
                 if self.bubble.is_none() {
-                    self.show_custom_bubble(format!("已切换角色包：{}", display_name), 4);
+                    self.show_custom_bubble(i18n::fallback_switch_pack_ok(&display_name, lang), 4);
                 }
             }
             Err(e) => {
                 tracing::warn!("Failed to switch pack {pack_id}: {e}");
-                self.show_custom_bubble(format!("切换角色包失败：{e}"), 4);
+                self.show_custom_bubble(i18n::fallback_switch_pack_err(&e, lang), 4);
             }
         }
     }
 
+    fn switch_language(&mut self, setting: LangSetting) {
+        self.config.language = setting;
+        let _ = self.config.save();
+        let lang = self.config.resolved_lang();
+        self.ui_raster.set_lang(lang);
+
+        let pack_path = self.config.resolve_pack_dir();
+        let mut display_name = self.config.active_pack.clone();
+        if let Ok(pack_source) = PackSource::open(&pack_path) {
+            let manifest = load_pack_manifest(&pack_source).ok();
+            if let Ok(d) = DialogueEngine::load_from_pack_for_lang(
+                &pack_source,
+                manifest.as_ref().and_then(|m| m.dialogue_for(lang)),
+                self.config.dialogue_path.as_deref(),
+                &self.config.resolve_default_dialogue_path_for(lang),
+                lang,
+            ) {
+                self.dialogue = d;
+            }
+            if let Some(m) = manifest {
+                display_name = m.display_name(lang).to_string();
+            }
+        }
+        self._tray
+            .apply_language(lang, setting, &self.config.active_pack, &display_name);
+        self._tray.sync_config_checks(&self.config);
+        self.menu_open = false;
+        self.bubble = None;
+        self.puppet.trigger_bounce(-1.4);
+        self.speak_or_fallback(
+            "SessionStart",
+            i18n::fallback_lang_switched(lang),
+            4,
+        );
+    }
+
     fn handle_tray_action(&mut self, action: TrayAction, event_loop: &ActiveEventLoop) {
+        let lang = self.config.resolved_lang();
         match action {
             TrayAction::ToggleVisible => {
                 self.visible = !self.visible;
@@ -1141,13 +1188,13 @@ impl DaemonApp {
                 if self.config.always_on_top {
                     self.speak_or_fallback(
                         "AlwaysOnTopOn",
-                        "已开启始终置顶。",
+                        i18n::fallback_always_on_top(true, lang),
                         3,
                     );
                 } else {
                     self.speak_or_fallback(
                         "AlwaysOnTopOff",
-                        "已取消始终置顶（停靠窗口时仍会自动跟随该窗口层级）。",
+                        i18n::fallback_always_on_top(false, lang),
                         4,
                     );
                 }
@@ -1168,13 +1215,13 @@ impl DaemonApp {
                 if self.config.enable_window_perch {
                     self.speak_or_fallback(
                         "PerchOn",
-                        "已开启窗口吸附，拖到窗口上沿即可停靠。",
+                        i18n::fallback_perch(true, lang),
                         3,
                     );
                 } else {
                     self.speak_or_fallback(
                         "PerchOff",
-                        "已关闭窗口吸附。",
+                        i18n::fallback_perch(false, lang),
                         3,
                     );
                 }
@@ -1186,13 +1233,13 @@ impl DaemonApp {
                 if self.config.follow_active_window {
                     self.speak_or_fallback(
                         "FollowActiveOn",
-                        "已开启跟随活跃窗口。",
+                        i18n::fallback_follow_active(true, lang),
                         4,
                     );
                 } else {
                     self.speak_or_fallback(
                         "FollowActiveOff",
-                        "已固定停靠当前窗口。",
+                        i18n::fallback_follow_active(false, lang),
                         3,
                     );
                 }
@@ -1208,11 +1255,11 @@ impl DaemonApp {
                 if self.dialogue.force_reload() {
                     self.speak_or_fallback(
                         "DialogueReloaded",
-                        "词库已热重载。",
+                        i18n::fallback_dialogue_reloaded(false, lang),
                         4,
                     );
                 } else {
-                    self.show_custom_bubble("词库 TOML 好像有语法错误，已保留旧词库。", 4);
+                    self.show_custom_bubble(i18n::fallback_dialogue_syntax_error(lang), 4);
                 }
             }
             TrayAction::FocusAntigravity => {
@@ -1246,6 +1293,9 @@ impl DaemonApp {
             TrayAction::SwitchPack(pack_id) => {
                 self.switch_pack(&pack_id);
             }
+            TrayAction::SwitchLanguage(setting) => {
+                self.switch_language(setting);
+            }
             TrayAction::Quit => {
                 event_loop.exit();
             }
@@ -1270,9 +1320,10 @@ impl DaemonApp {
         self.motion_clock += dt;
 
         if self.dialogue.reload_if_changed() {
+            let lang = self.config.resolved_lang();
             self.speak_or_fallback(
                 "DialogueReloaded",
-                "检测到词库更新，已自动热重载。",
+                i18n::fallback_dialogue_reloaded(true, lang),
                 3,
             );
         }

@@ -1,3 +1,4 @@
+use crate::i18n::Lang;
 use crate::pack_source::PackSource;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -8,6 +9,8 @@ use std::path::PathBuf;
 pub struct PackManifest {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub name_i18n: HashMap<String, String>,
     pub version: String,
     #[serde(default)]
     pub author: String,
@@ -17,6 +20,26 @@ pub struct PackManifest {
     pub icon: String,
     #[serde(default)]
     pub dialogue: Option<String>,
+    #[serde(default)]
+    pub dialogue_i18n: HashMap<String, String>,
+}
+
+impl PackManifest {
+    pub fn display_name(&self, lang: Lang) -> &str {
+        self.name_i18n
+            .get(lang.code())
+            .map(String::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&self.name)
+    }
+
+    pub fn dialogue_for(&self, lang: Lang) -> Option<&str> {
+        self.dialogue_i18n
+            .get(lang.code())
+            .map(String::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .or(self.dialogue.as_deref())
+    }
 }
 
 fn default_rig_rel() -> String {
@@ -274,6 +297,8 @@ mod tests {
             rig: "rig.toml".into(),
             icon: "icon.png".into(),
             dialogue: Some("dialogue/zh_cn_hakimi.toml".into()),
+            name_i18n: HashMap::new(),
+            dialogue_i18n: HashMap::new(),
         };
         fs::write(pack_dir.join("pack.toml"), toml::to_string_pretty(&manifest).unwrap()).unwrap();
         let found = discover_packs(&dir);
@@ -300,6 +325,8 @@ mod tests {
             rig: "rig.toml".into(),
             icon: "icon.png".into(),
             dialogue: Some("dialogue/zh_cn_hakimi.toml".into()),
+            name_i18n: HashMap::new(),
+            dialogue_i18n: HashMap::new(),
         };
         fs::write(
             pack_dir.join("pack.toml"),
@@ -339,6 +366,8 @@ mod tests {
         let manifest = load_pack_manifest(&src).expect("manifest must load");
         assert_eq!(manifest.id, "wuning-silver-palace");
         assert_eq!(manifest.name, "雾宁（白银之城）");
+        assert_eq!(manifest.display_name(Lang::En), "Wuning (Silver Palace)");
+        assert_eq!(manifest.dialogue_for(Lang::En), Some("dialogue/en_wuning.toml"));
 
         let assets = crate::puppet::PuppetAssets::load_from_source(&src)
             .expect("PuppetAssets must load cleanly from wuning zip");
@@ -407,5 +436,37 @@ mod tests {
         )
         .expect("DialogueEngine must load dialogue from wuning zip");
         drop(engine);
+    }
+
+    #[test]
+    fn bundled_gemini_chibi_zip_loads_i18n_manifests_and_dialogue() {
+        let zip_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join("packs")
+            .join("gemini-chibi.zip");
+        assert!(zip_path.is_file(), "expected {}", zip_path.display());
+        let src = PackSource::open(&zip_path).expect("gemini-chibi zip must open");
+        let manifest = load_pack_manifest(&src).expect("manifest must load");
+        assert_eq!(manifest.id, "gemini-chibi");
+        assert_eq!(manifest.display_name(Lang::Zh), "哈基米");
+        assert_eq!(manifest.display_name(Lang::En), "gemini-chan (Hakimi)");
+        assert_eq!(manifest.dialogue_for(Lang::Zh), Some("dialogue/zh_cn_hakimi.toml"));
+        assert_eq!(manifest.dialogue_for(Lang::En), Some("dialogue/en_hakimi.toml"));
+
+        let fallback = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join("dialogue")
+            .join("en_hakimi.toml");
+        let mut engine = crate::dialogue::DialogueEngine::load_from_pack_for_lang(
+            &src,
+            manifest.dialogue_for(Lang::En),
+            None,
+            &fallback,
+            Lang::En,
+        )
+        .expect("DialogueEngine must load English dialogue from gemini-chibi zip");
+        let bag = crate::state::FactAggregator::new().snapshot("SessionStart");
+        let utt = engine.generate(&bag, true).expect("SessionStart reply");
+        assert!(utt.text.is_ascii(), "expected English reply, got: {}", utt.text);
     }
 }

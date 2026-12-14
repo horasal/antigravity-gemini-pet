@@ -21,12 +21,20 @@ Every character pack has this structure at the root of the directory or `.zip`:
 
 ```toml
 id = "my-custom-pet"                 # Unique lowercase slug matching filename if zipped
-name = "我的桌宠（展示名）"           # Shown in system tray pack selector
+name = "我的桌宠（展示名）"           # Default display name in system tray selector
 version = "0.1.0"
 author = "YourName"
 rig = "rig.toml"
 icon = "icon.png"
-dialogue = "dialogue/my_pet.toml"    # Relative path inside pack; omit to fall back to default
+dialogue = "dialogue/my_pet.toml"    # Default corpus inside pack; omit to fall back
+
+[name_i18n]                          # Optional localized display names ("zh" / "en")
+zh = "我的桌宠"
+en = "My Custom Pet"
+
+[dialogue_i18n]                      # Optional localized dialogue corpora ("zh" / "en")
+zh = "dialogue/zh_cn_my_pet.toml"
+en = "dialogue/en_my_pet.toml"
 ```
 
 ## 3. SDK CLI Commands (`gemini-chan.exe`)

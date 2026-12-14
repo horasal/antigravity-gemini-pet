@@ -789,34 +789,43 @@ pub fn run_validate_pack(pack_path: &Path) -> Result<String, String> {
         }
     }
 
-    let dialogue_rel = manifest
-        .dialogue
-        .as_deref()
-        .filter(|r| src.exists(r))
-        .or_else(|| src.exists("dialogue/zh_cn_hakimi.toml").then_some("dialogue/zh_cn_hakimi.toml"));
-    let dialogue_rules = if let Some(rel) = dialogue_rel {
+    let mut dialogue_paths: Vec<String> = Vec::new();
+    if let Some(rel) = manifest.dialogue.as_deref() {
+        if src.exists(rel) {
+            dialogue_paths.push(rel.to_string());
+        } else {
+            errors.push(format!("pack.toml dialogue file missing: '{rel}'"));
+        }
+    }
+    let mut i18n_keys: Vec<_> = manifest.dialogue_i18n.keys().collect();
+    i18n_keys.sort();
+    for lang_key in i18n_keys {
+        let rel = &manifest.dialogue_i18n[lang_key];
+        if !dialogue_paths.iter().any(|p| p == rel) {
+            dialogue_paths.push(rel.clone());
+        }
+    }
+    if dialogue_paths.is_empty() && src.exists("dialogue/zh_cn_hakimi.toml") {
+        dialogue_paths.push("dialogue/zh_cn_hakimi.toml".to_string());
+    }
+
+    let mut dialogue_rules = 0usize;
+    let mut validated_corpora = 0usize;
+    for rel in &dialogue_paths {
         match src.read_to_string(rel) {
             Ok(raw) => match toml::from_str::<CorpusFile>(&raw) {
                 Ok(corpus) => match corpus.compile() {
-                    Ok(compiled) => compiled.rules.len(),
-                    Err(e) => {
-                        errors.push(format!("dialogue '{rel}' AST validation failed: {e}"));
-                        0
+                    Ok(compiled) => {
+                        dialogue_rules += compiled.rules.len();
+                        validated_corpora += 1;
                     }
+                    Err(e) => errors.push(format!("dialogue '{rel}' AST validation failed: {e}")),
                 },
-                Err(e) => {
-                    errors.push(format!("parse dialogue '{rel}': {e}"));
-                    0
-                }
+                Err(e) => errors.push(format!("parse dialogue '{rel}': {e}")),
             },
-            Err(e) => {
-                errors.push(format!("read dialogue '{rel}': {e}"));
-                0
-            }
+            Err(e) => errors.push(format!("read dialogue '{rel}': {e}")),
         }
-    } else {
-        0
-    };
+    }
 
     if !errors.is_empty() {
         return Err(format!(
@@ -828,7 +837,7 @@ pub fn run_validate_pack(pack_path: &Path) -> Result<String, String> {
     }
 
     Ok(format!(
-        "OK: pack '{}' ({}) — {} parts, {} sit_parts, {} expressions, {} poses, {} props, {} ui textures, {} dialogue rules",
+        "OK: pack '{}' ({}) — {} parts, {} sit_parts, {} expressions, {} poses, {} props, {} ui textures, {} dialogue corpora ({} rules)",
         manifest.id,
         manifest.name,
         assets.rig.parts.len(),
@@ -837,6 +846,7 @@ pub fn run_validate_pack(pack_path: &Path) -> Result<String, String> {
         assets.rig.poses.len(),
         assets.rig.props.len(),
         ui_checked,
+        validated_corpora,
         dialogue_rules,
     ))
 }

@@ -1,3 +1,4 @@
+use crate::i18n::{Lang, LangSetting};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -5,6 +6,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
+    pub language: LangSetting,
     pub show_rings: bool,
     pub always_on_top: bool,
     pub enable_window_perch: bool,
@@ -22,6 +24,7 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
+            language: LangSetting::Auto,
             show_rings: true,
             always_on_top: true,
             enable_window_perch: true,
@@ -126,12 +129,31 @@ impl AppConfig {
             .map(|p| p.dir.clone())
     }
 
+    pub fn resolved_lang(&self) -> Lang {
+        self.language.resolve()
+    }
+
     pub fn resolve_fonts_dir(&self) -> PathBuf {
         resolve_resource_path(Path::new("assets/fonts"))
     }
 
+    pub fn resolve_default_dialogue_path_for(&self, lang: Lang) -> PathBuf {
+        match lang {
+            Lang::Zh => resolve_resource_path(Path::new("assets/dialogue/zh_cn_hakimi.toml")),
+            Lang::En => {
+                let en = resolve_resource_path(Path::new("assets/dialogue/en_hakimi.toml"));
+                if en.exists() {
+                    en
+                } else {
+                    resolve_resource_path(Path::new("assets/dialogue/zh_cn_hakimi.toml"))
+                }
+            }
+        }
+    }
+
+    #[allow(dead_code)]
     pub fn resolve_default_dialogue_path(&self) -> PathBuf {
-        resolve_resource_path(Path::new("assets/dialogue/zh_cn_hakimi.toml"))
+        self.resolve_default_dialogue_path_for(self.resolved_lang())
     }
 }
 
@@ -168,6 +190,7 @@ pub fn resolve_resource_path(rel: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use crate::rig_schema::PackManifest;
+    use std::collections::HashMap;
 
     #[test]
     fn resolve_pack_falls_back_cleanly_when_active_pack_is_deleted() {
@@ -186,6 +209,8 @@ mod tests {
             rig: "rig.toml".into(),
             icon: "icon.png".into(),
             dialogue: None,
+            name_i18n: HashMap::new(),
+            dialogue_i18n: HashMap::new(),
         };
         fs::write(
             fallback_dir.join("pack.toml"),

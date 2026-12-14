@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 readme = "README.md"
+repository = "https://github.com/horasal/antigravity-gemini-pet"
 description = "Lightweight pure-Rust Antigravity desktop pet with 2D cutout puppet physics, custom .zip character packs, local CFG dialogue, and CTX/quota HUD"
 
 [dependencies]

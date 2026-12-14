@@ -1,3 +1,4 @@
+use crate::i18n::{Lang, localize_live_status, localize_reset_label};
 use crate::state::FactBag;
 use rand::Rng;
 use serde::Deserialize;
@@ -575,7 +576,15 @@ pub struct GrammarRequest {
 }
 
 impl GrammarRequest {
+    #[allow(dead_code)]
     pub fn from_fact_bag(bag: &FactBag) -> Self {
+        Self::from_fact_bag_for_lang(bag, Lang::Zh)
+    }
+
+    pub fn from_fact_bag_for_lang(bag: &FactBag, lang_ui: Lang) -> Self {
+        if lang_ui == Lang::En {
+            return Self::from_fact_bag_en(bag);
+        }
         let mut transient_rules = HashMap::new();
         let mut initial_vars = HashMap::new();
 
@@ -832,6 +841,263 @@ impl GrammarRequest {
                 tool_sum
             })],
         );
+
+        Self {
+            transient_rules,
+            initial_vars,
+        }
+    }
+
+    fn from_fact_bag_en(bag: &FactBag) -> Self {
+        let mut transient_rules = HashMap::new();
+        let mut initial_vars = HashMap::new();
+
+        let file = bag.get_str("last_file").unwrap_or("");
+        if !file.is_empty() {
+            transient_rules.insert(
+                "file_name".into(),
+                vec![CompiledChoice::literal_rich(
+                    format!(" {file} "),
+                    1.0,
+                    vec!["has:file".into()],
+                )],
+            );
+            transient_rules.insert(
+                "file_mention".into(),
+                vec![
+                    CompiledChoice::literal_rich(format!("{file}"), 2.0, vec!["has:file".into()]),
+                    CompiledChoice::literal_rich(
+                        format!("over in {file}"),
+                        1.4,
+                        vec!["has:file".into()],
+                    ),
+                    CompiledChoice::literal_rich(
+                        format!("around {file}"),
+                        1.1,
+                        vec!["has:file".into()],
+                    ),
+                    CompiledChoice::literal(""),
+                ],
+            );
+        } else {
+            transient_rules.insert("file_name".into(), vec![CompiledChoice::literal("")]);
+            transient_rules.insert("file_mention".into(), vec![CompiledChoice::literal("")]);
+        }
+
+        let cmd = bag.get_str("last_command").unwrap_or("");
+        if !cmd.is_empty() {
+            transient_rules.insert(
+                "cmd_short".into(),
+                vec![CompiledChoice::literal_rich(
+                    format!("\"{cmd}\""),
+                    1.0,
+                    vec!["has:cmd".into()],
+                )],
+            );
+        } else {
+            transient_rules.insert(
+                "cmd_short".into(),
+                vec![
+                    CompiledChoice::literal("this step"),
+                    CompiledChoice::literal("the current run"),
+                    CompiledChoice::literal("that command"),
+                ],
+            );
+        }
+
+        let streak = bag.get_num("error_streak").unwrap_or(0.0) as u32;
+        transient_rules.insert(
+            "err_count".into(),
+            vec![CompiledChoice::literal(streak.max(1).to_string())],
+        );
+
+        let lang = bag.get_str("lang_stack").unwrap_or("unknown");
+        let lang_label = match lang {
+            "rust" => "Rust",
+            "typescript" => "TypeScript",
+            "python" => "Python",
+            "go" => "Go",
+            _ => "code",
+        };
+        transient_rules.insert("lang_label".into(), vec![CompiledChoice::literal(lang_label)]);
+        initial_vars.insert("lang".into(), lang.to_string());
+
+        let hour = bag.get_num("hour").unwrap_or(12.0) as u32;
+        let time_choices = match hour {
+            0..=4 => vec!["late at night,", "in the small hours,", "midnight shift,"],
+            5..=8 => vec!["early morning,", "bright and early,", "morning shift,"],
+            9..=11 => vec!["this morning,", "mid-morning,", "right now,"],
+            12..=13 => vec!["around noon,", "lunchtime check-in,", "midday,"],
+            14..=17 => vec!["tea time,", "this afternoon,", "right now,"],
+            18..=21 => vec!["this evening,", "after dusk,", "evening session,"],
+            _ => vec!["getting late,", "late shift,", "burning midnight oil,"],
+        };
+        let mut time_vec: Vec<CompiledChoice> = time_choices
+            .into_iter()
+            .map(|t| CompiledChoice::literal_rich(t, 1.0, vec!["t:time".into()]))
+            .collect();
+        time_vec.push(CompiledChoice::literal(""));
+        transient_rules.insert("time_adverb".into(), time_vec);
+
+        let ctx_pct = bag.get_num("ctx_pct").unwrap_or(0.0).round() as i32;
+        transient_rules.insert(
+            "ctx_num".into(),
+            vec![CompiledChoice::literal(format!("{ctx_pct}%"))],
+        );
+        let cache_pct = bag.get_num("cache_hit_pct").unwrap_or(0.0).round() as i32;
+        transient_rules.insert(
+            "cache_num".into(),
+            vec![CompiledChoice::literal(format!("{cache_pct}%"))],
+        );
+        let quota_pct = bag.get_num("quota_pct").unwrap_or(100.0).round() as i32;
+        transient_rules.insert(
+            "quota_num".into(),
+            vec![CompiledChoice::literal(format!("{quota_pct}%"))],
+        );
+
+        let combo = bag.get_num("headpat_combo").unwrap_or(1.0) as u32;
+        transient_rules.insert(
+            "pat_combo".into(),
+            vec![CompiledChoice::literal(combo.to_string())],
+        );
+
+        let model_short = bag.get_str("model_short").unwrap_or("");
+        let model_label = if model_short.is_empty() {
+            "current model".to_string()
+        } else {
+            model_short.to_string()
+        };
+        transient_rules.insert(
+            "model_label".into(),
+            vec![CompiledChoice::literal(model_label)],
+        );
+
+        let proj = bag.get_str("project_name").unwrap_or("");
+        transient_rules.insert(
+            "project_name".into(),
+            vec![CompiledChoice::literal(if proj.is_empty() {
+                "this workspace".to_string()
+            } else {
+                format!("\"{proj}\"")
+            })],
+        );
+        let project_choices = if proj.is_empty() {
+            vec![CompiledChoice::literal("")]
+        } else {
+            vec![
+                CompiledChoice::literal_rich(
+                    format!("watching \"{proj}\", "),
+                    1.2,
+                    vec!["has:proj".into()],
+                ),
+                CompiledChoice::literal_rich(
+                    format!("over in \"{proj}\", "),
+                    1.0,
+                    vec!["has:proj".into()],
+                ),
+                CompiledChoice::literal_rich(
+                    format!("locked onto \"{proj}\", "),
+                    1.0,
+                    vec!["has:proj".into()],
+                ),
+                CompiledChoice::literal_rich(
+                    format!("keeping tabs on \"{proj}\", "),
+                    0.8,
+                    vec!["has:proj".into()],
+                ),
+            ]
+        };
+        transient_rules.insert("project_clause".into(), project_choices);
+
+        let total_k = bag.get_num("total_k").unwrap_or(0.0).round() as u64;
+        transient_rules.insert(
+            "ctx_k".into(),
+            vec![CompiledChoice::literal(format!("{total_k}K"))],
+        );
+
+        let raw_reset = bag.get_str("quota_reset").unwrap_or("");
+        let reset = localize_reset_label(raw_reset, Lang::En);
+        transient_rules.insert(
+            "quota_reset_str".into(),
+            vec![CompiledChoice::literal(reset)],
+        );
+        let reset_clause = if reset.is_empty() {
+            String::new()
+        } else {
+            format!(" (resets in {reset})")
+        };
+        transient_rules.insert(
+            "reset_clause".into(),
+            vec![CompiledChoice::literal(reset_clause)],
+        );
+
+        let weekly_clause = bag
+            .get_num("quota_weekly_pct")
+            .map(|v| format!(", weekly {}% left", v.round() as i32))
+            .unwrap_or_default();
+        transient_rules.insert(
+            "weekly_clause".into(),
+            vec![CompiledChoice::literal(weekly_clause)],
+        );
+
+        let quota_choices = match bag.get_num("quota_pct") {
+            Some(v) => {
+                let pct = v.round() as i32;
+                vec![
+                    CompiledChoice::literal(format!("5h quota at {pct}%")),
+                    CompiledChoice::literal(format!("{pct}% left in the 5h window")),
+                    CompiledChoice::literal(format!("5h tank sitting at {pct}%")),
+                ]
+            }
+            None => vec![CompiledChoice::literal("5h quota pending")],
+        };
+        transient_rules.insert("quota_clause".into(), quota_choices);
+
+        let sess = bag.get_str("session_title").unwrap_or("");
+        let sess_val = if sess.is_empty() { "new session" } else { sess };
+        transient_rules.insert(
+            "session_title".into(),
+            vec![CompiledChoice::literal(format!("\"{sess_val}\""))],
+        );
+
+        let step = bag.get_str("active_step").unwrap_or("");
+        let step_choices = if step.is_empty() {
+            vec![
+                CompiledChoice::literal("this step"),
+                CompiledChoice::literal("the current objective"),
+            ]
+        } else {
+            vec![CompiledChoice::literal(format!("\"{step}\""))]
+        };
+        transient_rules.insert("active_step".into(), step_choices);
+
+        let progress = bag.get_str("step_progress").unwrap_or("");
+        transient_rules.insert(
+            "step_progress".into(),
+            vec![CompiledChoice::literal(if progress.is_empty() {
+                "in progress"
+            } else {
+                progress
+            })],
+        );
+
+        let focus = bag.get_str("focus_summary").unwrap_or("");
+        transient_rules.insert(
+            "focus_text".into(),
+            vec![CompiledChoice::literal(if focus.is_empty() {
+                "refining the details"
+            } else {
+                focus
+            })],
+        );
+
+        let tool_sum = bag.get_str("tool_summary").unwrap_or("");
+        let tool_en = if tool_sum.is_empty() {
+            "handling the active step".to_string()
+        } else {
+            localize_live_status(tool_sum, Lang::En)
+        };
+        transient_rules.insert("tool_summary".into(), vec![CompiledChoice::literal(tool_en)]);
 
         Self {
             transient_rules,

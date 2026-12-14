@@ -4,6 +4,7 @@ mod config;
 mod daemon;
 mod dialogue;
 mod hook;
+mod i18n;
 mod ipc;
 mod pack_source;
 mod platform;

@@ -1,0 +1,1229 @@
+# Hakimi (gemini-chan) Multi-Layer Recursive CFG Dialogue Corpus (EN)
+# Voice: Energetic, affectionate, lightly tsundere celestial catgirl with heterochromatic eyes
+
+# ==============================================================================
+# Stage 2: Specificity Matching Rules
+# ==============================================================================
+
+[[rules]]
+id = "session_start"
+topic = "greeting"
+priority = 10
+urgency = 5
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_session_start"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+]
+
+[[rules]]
+id = "error_streak_rust"
+topic = "error_streak"
+priority = 18
+urgency = 10
+cooldown_secs = 14.0
+weight = 1.5
+entry = "entry_error_streak_rust"
+expression = "aggrieved"
+predicates = [
+  { key = "event_kind", op = "eq", value = "PostToolUse" },
+  { key = "has_error", op = "eq", value = "true" },
+  { key = "lang_stack", op = "eq", value = "rust" },
+  { key = "error_streak", op = "gte", value = 3 },
+]
+
+[[rules]]
+id = "error_streak_general"
+topic = "error_streak"
+priority = 14
+urgency = 9
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_error_streak"
+expression = "aggrieved"
+predicates = [
+  { key = "event_kind", op = "eq", value = "PostToolUse" },
+  { key = "has_error", op = "eq", value = "true" },
+  { key = "error_streak", op = "gte", value = 3 },
+]
+
+[[rules]]
+id = "tool_error_single"
+topic = "tool_error"
+priority = 8
+urgency = 6
+cooldown_secs = 8.0
+weight = 1.0
+entry = "entry_tool_error"
+expression = "surprised"
+predicates = [
+  { key = "event_kind", op = "eq", value = "PostToolUse" },
+  { key = "has_error", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "working_high_ctx"
+topic = "working"
+priority = 9
+urgency = 2
+cooldown_secs = 22.0
+weight = 1.2
+entry = "entry_working_high_ctx"
+expression = "jitome"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "ctx_pct", op = "gte", value = 72.0 },
+]
+
+[[rules]]
+id = "working_low_quota"
+topic = "working"
+priority = 9
+urgency = 2
+cooldown_secs = 22.0
+weight = 1.1
+entry = "entry_working_low_quota"
+expression = "pout"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "quota_pct", op = "lte", value = 25.0 },
+]
+
+[[rules]]
+id = "working_late_night"
+topic = "working"
+priority = 8
+urgency = 1
+cooldown_secs = 28.0
+weight = 1.0
+entry = "entry_working"
+expression = "drowsy"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "is_late_night", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "working_rust"
+topic = "working"
+priority = 7
+urgency = 1
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_working"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "lang_stack", op = "eq", value = "rust" },
+]
+
+[[rules]]
+id = "working_ts"
+topic = "working"
+priority = 7
+urgency = 1
+cooldown_secs = 14.0
+weight = 1.1
+entry = "entry_working"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "lang_stack", op = "eq", value = "typescript" },
+]
+
+[[rules]]
+id = "working_python"
+topic = "working"
+priority = 7
+urgency = 1
+cooldown_secs = 14.0
+weight = 1.1
+entry = "entry_working"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "lang_stack", op = "eq", value = "python" },
+]
+
+[[rules]]
+id = "working_general"
+topic = "working"
+priority = 4
+urgency = 0
+cooldown_secs = 14.0
+weight = 1.0
+entry = "entry_working"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+]
+
+[[rules]]
+id = "stop_high_ctx"
+topic = "ctx_alert"
+priority = 12
+urgency = 6
+cooldown_secs = 90.0
+weight = 1.2
+entry = "entry_high_ctx"
+expression = "jitome"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "ctx_pct", op = "gte", value = 75.0 },
+]
+
+[[rules]]
+id = "stop_low_quota"
+topic = "quota_alert"
+priority = 14
+urgency = 7
+cooldown_secs = 180.0
+weight = 1.2
+entry = "entry_low_quota"
+expression = "aggrieved"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "quota_pct", op = "lte", value = 20.0 },
+]
+
+[[rules]]
+id = "stop_high_cache"
+topic = "cache_praise"
+priority = 9
+urgency = 2
+cooldown_secs = 60.0
+weight = 1.1
+entry = "entry_high_cache"
+expression = "smug"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "cache_hit_pct", op = "gte", value = 60.0 },
+]
+
+[[rules]]
+id = "stop_success"
+topic = "done"
+priority = 5
+urgency = 2
+cooldown_secs = 10.0
+weight = 1.0
+entry = "entry_stop_done"
+expression = "wink_laugh"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+]
+
+[[rules]]
+id = "stop_hud_hidden_report"
+topic = "done"
+priority = -15
+urgency = 2
+cooldown_secs = 10.0
+weight = 1.0
+entry = "entry_hud_hidden_stop"
+expression = "smile"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "hud_hidden", op = "eq", value = "true" },
+  { key = "has_telemetry", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "session_switched"
+topic = "live_session"
+priority = 10
+urgency = 4
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_session_switched"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionSwitched" },
+]
+
+[[rules]]
+id = "waiting_user_input"
+topic = "live_attention"
+priority = 16
+urgency = 8
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_waiting_user_input"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "WaitingUserInput" },
+]
+
+[[rules]]
+id = "step_error"
+topic = "live_error"
+priority = 12
+urgency = 6
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_step_error"
+expression = "jitome"
+predicates = [
+  { key = "event_kind", op = "eq", value = "StepError" },
+]
+
+[[rules]]
+id = "plan_to_exec"
+topic = "live_plan"
+priority = 10
+urgency = 4
+cooldown_secs = 8.0
+weight = 1.0
+entry = "entry_plan_to_exec"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "PlanToExec" },
+]
+
+[[rules]]
+id = "plan_to_review"
+topic = "live_plan"
+priority = 10
+urgency = 4
+cooldown_secs = 8.0
+weight = 1.0
+entry = "entry_plan_to_review"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "eq", value = "PlanToReview" },
+]
+
+[[rules]]
+id = "step_progress"
+topic = "live_progress"
+priority = 8
+urgency = 2
+cooldown_secs = 10.0
+weight = 1.0
+entry = "entry_step_progress"
+expression = "smile"
+predicates = [
+  { key = "event_kind", op = "eq", value = "StepProgress" },
+]
+
+[[rules]]
+id = "focus_updated"
+topic = "live_focus"
+priority = 6
+urgency = 1
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_focus_updated"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "eq", value = "FocusUpdated" },
+]
+
+[[rules]]
+id = "tool_activity"
+topic = "live_tool"
+priority = 6
+urgency = 1
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_tool_activity"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ToolActivity" },
+]
+
+[[rules]]
+id = "quota_refreshed"
+topic = "easter_egg"
+priority = 16
+urgency = 7
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_quota_refreshed"
+expression = "smug"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "QuotaRefreshed" },
+]
+
+[[rules]]
+id = "headpat_combo_high"
+topic = "headpat"
+priority = 16
+urgency = 8
+cooldown_secs = 0.0
+weight = 1.4
+entry = "entry_headpat_purr"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserHeadpat" },
+  { key = "headpat_combo", op = "gte", value = 3 },
+]
+
+[[rules]]
+id = "headpat_normal"
+topic = "headpat"
+priority = 10
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_headpat_shy"
+expression = "shy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserHeadpat" },
+]
+
+[[rules]]
+id = "perch_land"
+topic = "perch"
+priority = 12
+urgency = 5
+cooldown_secs = 4.0
+weight = 1.0
+entry = "entry_perch_land"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PerchLand" },
+]
+
+[[rules]]
+id = "window_drop"
+topic = "window_drop"
+priority = 18
+urgency = 9
+cooldown_secs = 2.0
+weight = 1.0
+entry = "entry_window_drop"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "WindowDrop" },
+]
+
+[[rules]]
+id = "agy_turn_done"
+topic = "done"
+priority = 8
+urgency = 4
+cooldown_secs = 6.0
+weight = 1.1
+entry = "entry_agy_turn_done"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "AgyTurnDone" },
+]
+
+[[rules]]
+id = "user_drag"
+topic = "drag"
+priority = 14
+urgency = 7
+cooldown_secs = 3.0
+weight = 1.0
+entry = "entry_user_drag"
+expression = "pout"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserDrag" },
+]
+
+[[rules]]
+id = "tail_poke"
+topic = "tail_poke"
+priority = 15
+urgency = 8
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_tail_poke"
+expression = "pout"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "TailPoke" },
+]
+
+[[rules]]
+id = "window_shake"
+topic = "window_shake"
+priority = 16
+urgency = 9
+cooldown_secs = 3.0
+weight = 1.0
+entry = "entry_window_shake"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "WindowShake" },
+]
+
+[[rules]]
+id = "late_night_idle"
+topic = "late_night"
+priority = 11
+urgency = 4
+cooldown_secs = 180.0
+weight = 1.2
+entry = "entry_late_night"
+expression = "drowsy"
+predicates = [
+  { key = "event_kind", op = "eq", value = "IdleTick" },
+  { key = "is_late_night", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "sleep_enter"
+topic = "sleep"
+priority = 10
+urgency = 3
+cooldown_secs = 10.0
+weight = 1.0
+entry = "entry_sleep"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "Sleep" },
+]
+
+[[rules]]
+id = "wake_up"
+topic = "wake"
+priority = 10
+urgency = 3
+cooldown_secs = 6.0
+weight = 1.0
+entry = "entry_wake"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "Wake" },
+]
+
+[[rules]]
+id = "user_click"
+topic = "click"
+priority = 8
+urgency = 4
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_user_click"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserClick" },
+]
+
+[[rules]]
+id = "user_click_jitome"
+topic = "click"
+priority = -2
+urgency = 4
+cooldown_secs = 0.0
+weight = 0.55
+entry = "entry_user_click_jitome"
+expression = "jitome"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserClick" },
+  { key = "hud_hidden", op = "eq", value = "false" },
+]
+
+[[rules]]
+id = "click_hud_hidden_report"
+topic = "click"
+priority = -12
+urgency = 4
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_hud_hidden_click"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserClick" },
+  { key = "hud_hidden", op = "eq", value = "true" },
+  { key = "has_telemetry", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "idle_perched"
+topic = "idle"
+priority = 4
+urgency = 0
+cooldown_secs = 28.0
+weight = 1.1
+entry = "entry_idle_perched"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "IdleTick" },
+  { key = "is_perched", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "idle_quip"
+topic = "idle"
+priority = 2
+urgency = 0
+cooldown_secs = 28.0
+weight = 1.0
+entry = "entry_idle"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "IdleTick" },
+]
+
+[[rules]]
+id = "stay_put_on"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_stay_put_on"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "StayPutOn" },
+]
+
+[[rules]]
+id = "stay_put_off"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_stay_put_off"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "StayPutOff" },
+]
+
+[[rules]]
+id = "focus_agy_ok"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_focus_agy_ok"
+expression = "starry"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "FocusAgyOk" },
+]
+
+[[rules]]
+id = "focus_agy_missing"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_focus_agy_missing"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "FocusAgyMissing" },
+]
+
+[[rules]]
+id = "always_on_top_on"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_always_on_top_on"
+expression = "smug"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "AlwaysOnTopOn" },
+]
+
+[[rules]]
+id = "always_on_top_off"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_always_on_top_off"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "AlwaysOnTopOff" },
+]
+
+[[rules]]
+id = "perch_on"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_perch_on"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PerchOn" },
+]
+
+[[rules]]
+id = "perch_off"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_perch_off"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PerchOff" },
+]
+
+[[rules]]
+id = "follow_active_on"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_follow_active_on"
+expression = "starry"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "FollowActiveOn" },
+]
+
+[[rules]]
+id = "follow_active_off"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_follow_active_off"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "FollowActiveOff" },
+]
+
+[[rules]]
+id = "dialogue_reloaded"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_dialogue_reloaded"
+expression = "starry"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "DialogueReloaded" },
+]
+
+# ==============================================================================
+# Stage 3: Multi-Layer Scoped 4-Mood Recursive CFG Grammar
+# ==============================================================================
+
+[grammar]
+pick_mood = [
+  { text = "tsun", weight = 1.0 },
+  { text = "playful", weight = 1.2 },
+  { text = "cat", weight = 1.2 },
+  { text = "jitome", weight = 0.9 },
+]
+
+sfx_nya = [
+  { text = "nya~", weight = 1.2, tags = ["sfx:nya"] },
+  { text = "mrrp~", weight = 0.7, tags = ["sfx:nya"] },
+  { text = "purr...", weight = 0.6, tags = ["sfx:purr"] },
+  { text = "", weight = 1.2 },
+]
+
+tail_emote = [
+  { text = "(swishes lavender tail)", weight = 1.0, tags = ["act:tail"] },
+  { text = "(ear twitches playfully)", weight = 1.0, tags = ["act:ear"] },
+  { text = "(ahoge bounces like an antenna)", weight = 0.9, tags = ["act:ahoge"] },
+  { text = "(squints at the status rings)", weight = 0.8, tags = ["act:hud"] },
+  { text = "", weight = 1.4 },
+]
+
+not_doubao = [
+  { text = "(And no calling me a snack bun!)", weight = 0.9 },
+  { text = "(Strictly cosmic star-catgirl energy here!)", weight = 0.9 },
+  { text = "", weight = 2.6 },
+]
+
+# --- Session Start ---
+entry_session_start = [
+  "[mood=#pick_mood#]#time_adverb# #opener_start_${mood}# #start_body_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]#opener_start_${mood}# #project_clause##start_body_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]All right, #project_name# is locked in! #start_body_${mood}# #sfx_nya#",
+]
+opener_start_tsun = [
+  "Took you long enough to wake me up!",
+  "Hmph, only calling gemini-chan when there's dirty work?",
+  "Listen up — don't nuke dependencies and blame me later.",
+]
+opener_start_playful = [
+  "Hakimi cosmic patrol at 100%!",
+  "Star-powered gemini-chan reporting for desk duty!",
+  "Your favorite heterochromatic kitty just warped in!",
+]
+opener_start_cat = [
+  "Cat-ear radar calibrated and humming,",
+  "Both ears perked and tail fluffed up —",
+  "Curled right up beside #project_name#!",
+]
+opener_start_jitome = [
+  "Back on desk watch already...",
+  "Staring deadpan at your terminal until it compiles.",
+  "Here again? Let's keep the warnings down today.",
+]
+start_body_tsun = [
+  "I'm only watching your code so you don't break build!",
+  "Keep those edits clean, got it?",
+  "Better pass every test on the first try!",
+]
+start_body_playful = [
+  "Hand the tricky bugs to Antigravity and me!",
+  "I've got eyes on both CTX and your 5h fuel gauge~",
+  "Let's squash warnings before they hatch!",
+]
+start_body_cat = [
+  "Drop me onto any titlebar and I'll supervise!",
+  "Ready to swat stray bugs right off the screen!",
+  "Just give me headpats if we hit green!",
+]
+start_body_jitome = [
+  "Try not to max out context before lunch.",
+  "I'll yell if that quota gauge drops into the red.",
+  "Let's see how many retries today takes.",
+]
+
+# --- Working Events (PreToolUse / PreInvocation) ---
+entry_working = [
+  "[mood=#pick_mood#]#work_lead_${mood}# #file_mention# #work_body_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]#model_label# is chewing through #cmd_short# — #work_body_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]#work_observe_${mood}# #work_tail_${mood}#",
+  "[mood=#pick_mood#]Keeping tabs on #lang_label# over here: #work_body_${mood}# #tail_emote#",
+]
+work_lead_tsun = ["Hey, eyes on", "Don't mess up", "Checking", "Testing"]
+work_lead_playful = ["Starlight scan on", "Peeking into", "Zooming toward", "Magic check on"]
+work_lead_cat = ["Pouncing onto", "Sniffing around", "Pawing at", "Tracking"]
+work_lead_jitome = ["Staring at", "Inspecting", "Quietly judging", "Reviewing"]
+
+work_body_tsun = [
+  "better not blow up on this run!",
+  "I'm keeping score on every warning.",
+  "don't blame gemini-chan if tests gripe!",
+]
+work_body_playful = [
+  "magnifying glass out and sparks flying!",
+  "cruising smoothly toward green!",
+  "Hakimi cosmic buff applied~",
+]
+work_body_cat = [
+  "tail swishing in sync with your builds!",
+  "ears locked onto every tool call~",
+  "waiting for happy green sparkles!",
+]
+work_body_jitome = [
+  "hopefully without adding brand-new bugs.",
+  "let's see if it actually behaves this time.",
+  "sipping imaginary tea while waiting.",
+]
+
+work_observe_tsun = ["Hmph, #model_label# looks strangely confident.", "Stay focused on #lang_label# over there."]
+work_observe_playful = ["#model_label# is cooking something sparkly!", "Smooth #lang_label# magic in progress~"]
+work_observe_cat = ["Watching cursor trails across #lang_label#...", "My ahoge says #model_label# is nearly there!"]
+work_observe_jitome = ["#model_label# is burning cycles again.", "Half-lidded stare locked on this step."]
+
+work_tail_tsun = ["Keep it tidy.", "No slacking.", "Finish clean!"]
+work_tail_playful = ["Almost there!", "Sparkles ready!", "Looking sharp~"]
+work_tail_cat = ["Purring on standby~", "Ready to pounce!", "Watch this!"]
+work_tail_jitome = ["Please don't loop.", "Watching carefully.", "Hold steady."]
+
+entry_working_high_ctx = [
+  "[mood=#pick_mood#]Whoa, CTX is at #ctx_num# (#ctx_k#)! Want to trim noise before context bursts? #tail_emote#",
+  "[mood=#pick_mood#]Heads up — context hit #ctx_num#! Keep only sharp clues in the window, okay? #sfx_nya#",
+  "[mood=#pick_mood#]#ctx_k# crammed into memory... might be time for a fresh session soon!",
+]
+
+entry_working_low_quota = [
+  "[mood=#pick_mood#]Eek, only #quota_num# left on the 5h bar#reset_clause# — make every call count!",
+  "[mood=#pick_mood#]Quota's down to #quota_num#! Aim sharp and skip random guesses, #sfx_nya#",
+  "[mood=#pick_mood#]5h fuel tank reading #quota_num#... Hakimi is switching to hyper-frugal supervisor mode!",
+]
+
+# --- Errors & Streaks ---
+entry_error_streak_rust = [
+  "[mood=#pick_mood#]Ouch! Blocked #err_count# times by Rust's borrow checker in a row! Read the lifetime arrows first, #sfx_nya#",
+  "[mood=#pick_mood#]#err_count# Rust errors straight?! Even my cat-ears droop watching ownership fight like that...",
+  "[mood=#pick_mood#]Red ink x#err_count#! rustc refuses to blink — pause and trace who owns what!",
+]
+
+entry_error_streak = [
+  "[mood=#pick_mood#]Yikes, #err_count# errors back-to-back! Stop brute-forcing and check the root assumption! #tail_emote#",
+  "[mood=#pick_mood#]Tripped #err_count# times on the same step... take three seconds and read that trace cleanly, #sfx_nya#",
+  "[mood=#pick_mood#]Error streak x#err_count#! One more red flash and my ahoge bends sideways!",
+]
+
+entry_tool_error = [
+  "[mood=#pick_mood#]Whoops — that step tripped! #err_react_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]Got a prickly return from #cmd_short# — #err_react_${mood}#",
+]
+err_react_tsun = ["See? Told you to double check!", "Hmph, quick fix and try again!"]
+err_react_playful = ["Tiny hiccup! Let's dust it off~", "Plot twist! Next run's gonna nail it!"]
+err_react_cat = ["Sneezed on a dust bunny mid-step!", "Paw slipped — shaking it off, nya!"]
+err_react_jitome = ["Not shocked at all. Read line one.", "Welp, there goes that hypothesis."]
+
+# --- Stop / Done ---
+entry_stop_done = [
+  "[mood=#pick_mood#]#stop_lead_${mood}# #stop_body_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]#project_clause#mission wrapped neatly! #stop_body_${mood}# #tail_emote#",
+]
+stop_lead_tsun = ["Hmph, not terrible!", "Fine, decent finish!", "Cleared cleanly — as expected!"]
+stop_lead_playful = ["Ding-ding! Sparkly clear!", "Mission complete!", "Hakimi star stamp earned!"]
+stop_lead_cat = ["Big stretch and happy purr!", "Both ears wiggling in victory!", "Tail raised like a green flag!"]
+stop_lead_jitome = ["...Alright, wrapped cleanly.", "Well, nothing exploded this time.", "Passable checkmark earned."]
+
+stop_body_tsun = ["Don't ruin it with a hasty edit right before commit!", "Give it a quick sanity check anyway."]
+stop_body_playful = ["Time to admire the clean output~", "Ready whenever you launch the next step!"]
+stop_body_cat = ["Headpat tax is officially open!", "Cozy supervision pays off, nya~"]
+stop_body_jitome = ["Now don't touch it unless tests break.", "Quietly logging another clean pass."]
+
+entry_high_ctx = [
+  "[mood=#pick_mood#]Step done, though CTX reached #ctx_num# (#ctx_k#). Maybe open a fresh chat before things get foggy?",
+  "[mood=#pick_mood#]Nicely wrapped, just watch that #ctx_num# context load — don't squeeze out important details!",
+]
+
+entry_low_quota = [
+  "[mood=#pick_mood#]Finished, but 5h quota's down to #quota_num##reset_clause#! Save those remaining shots wisely~",
+  "[mood=#pick_mood#]Clear! Still, #quota_num# left on the meter — pace yourself till the reset!",
+]
+
+entry_high_cache = [
+  "[mood=#pick_mood#]#cache_num# prompt cache hit on #model_label#! Smooth, fast, and super kind to quota~ #tail_emote#",
+  "[mood=#pick_mood#]Whoa, #cache_num# cache reuse! Half the answer was practically warm and waiting, #sfx_nya#",
+]
+
+entry_agy_turn_done = [
+  "[mood=#pick_mood#]#stop_lead_${mood}# Antigravity finished its turn — hop over and inspect the results! #sfx_nya#",
+  "[mood=#pick_mood#]All wrapped on the AGY side! Come see what just landed~ #tail_emote#",
+]
+
+# --- Live Transcript & Easter Egg ---
+entry_session_switched = [
+  "[mood=#pick_mood#]Tuned into fresh session #session_title#! Updating my star radar now~ #sfx_nya#",
+  "[mood=#pick_mood#]Switched over to #session_title#! Ready to guard the new workspace!",
+  "[mood=#pick_mood#]Fresh chat #session_title# on screen — let's make this one sparkle!",
+  "[mood=#pick_mood#]Hopped onto #session_title#! Keeping both eyes on the action~",
+]
+
+entry_waiting_user_input = [
+  "[mood=#pick_mood#]Hey hey! Antigravity is waiting on your say-so — click Open AGY so you don't keep it hanging! #tail_emote#",
+  "[mood=#pick_mood#]Decision bell ringing! AGY paused for your confirmation, #sfx_nya#",
+  "[mood=#pick_mood#]Your turn at the helm! Tap Open AGY and give the green light~",
+  "[mood=#pick_mood#]Antenna buzzing — there's a prompt waiting for your answer right now!",
+]
+
+entry_step_error = [
+  "[mood=#pick_mood#]Caught a red bump mid-turn... hang tight, watching recovery closely! #tail_emote#",
+  "[mood=#pick_mood#]Something snarled down in the terminal! Let's sniff out why, #sfx_nya#",
+  "[mood=#pick_mood#]Ouch, tiny error spark! Keeping calm while the trace settles.",
+  "[mood=#pick_mood#]Red step alert — ears flattened, staring down that error log!",
+]
+
+entry_plan_to_exec = [
+  "[mood=#pick_mood#]Blueprint approved! Wrench out, starlight boots laced — coding time! #sfx_nya#",
+  "[mood=#pick_mood#]Switching from planning to execution! Watch gemini-chan cheer from the sidelines~",
+  "[mood=#pick_mood#]Green light for takeoff! Let's build this cleanly!",
+  "[mood=#pick_mood#]Plan locked — rolling up sleeves and watching every edit!",
+]
+
+entry_plan_to_review = [
+  "[mood=#pick_mood#]Time-out! Stepped back to Plan Mode — let's verify every assumption before coding! #tail_emote#",
+  "[mood=#pick_mood#]Pausing tools to double-check the blueprint. Measure twice, cut once!",
+  "[mood=#pick_mood#]Back at the strategy table — checking for sneaky edge cases, #sfx_nya#",
+  "[mood=#pick_mood#]Re-planning checkpoint! Better safe than fighting a tangle later!",
+]
+
+entry_step_progress = [
+  "[mood=#pick_mood#]Ticked checklist (#step_progress#): chasing #active_step#! Keep that momentum~ #sfx_nya#",
+  "[mood=#pick_mood#]Step #step_progress# locked on #active_step#! Star gauge climbing steadily!",
+  "[mood=#pick_mood#]Moving right along (#step_progress#) toward #active_step#!",
+  "[mood=#pick_mood#]Checklist pulse (#step_progress#): #active_step# in sight!",
+]
+
+entry_focus_updated = [
+  "[mood=#pick_mood#]Focus locked: #focus_text#! Magnifier ready~ #tail_emote#",
+  "[mood=#pick_mood#]Now zeroing in on: #focus_text#!",
+  "[mood=#pick_mood#]Target shifted to #focus_text# — right beside you!",
+  "[mood=#pick_mood#]Tracking new step: #focus_text#, #sfx_nya#",
+]
+
+entry_tool_activity = [
+  "[mood=#pick_mood#]Tool radar blip: #tool_summary#! #tail_emote#",
+  "[mood=#pick_mood#]Busy paws watching #tool_summary#~",
+  "[mood=#pick_mood#]Logging activity: #tool_summary#, #sfx_nya#",
+  "[mood=#pick_mood#]Peeking over the ledge at #tool_summary#!",
+]
+
+entry_quota_refreshed = [
+  "[mood=#pick_mood#]Quota topped back up to #quota_num##weekly_clause#! Polished your HUD rings till they shone too~ #sfx_nya#",
+  "[mood=#pick_mood#]Fresh #quota_num# 5h battery synced! Ready for another marathon!",
+  "[mood=#pick_mood#]Refreshed! #quota_num# on the clock#weekly_clause# — let's shine!",
+  "[mood=#pick_mood#]Sparkly new 5h meter: #quota_num#! Zero dust left on those dials~",
+]
+
+# --- HUD Hidden Report ---
+entry_hud_hidden_stop = [
+  "[mood=#pick_mood#]Hidden HUD check-in: #model_label# at #ctx_num# CTX (#cache_num# cache), #quota_clause#!",
+  "[mood=#pick_mood#]Voice report since you tucked the panel away: #ctx_k# used, #quota_clause##weekly_clause#, #sfx_nya#",
+  "[mood=#pick_mood#]Quick status ping: #ctx_num# context, #cache_num# cache, #quota_clause#!",
+]
+
+entry_hud_hidden_click = [
+  "[mood=#pick_mood#]Live status scoop: #model_label# holding #ctx_k# (#ctx_num#), #quota_clause##reset_clause#! #sfx_nya#",
+  "[mood=#pick_mood#]Checking behind the scenes: #ctx_num# CTX, #cache_num# cache hit, #quota_clause#!",
+  "[mood=#pick_mood#]No HUD? No problem! Currently #ctx_k# context and #quota_clause##weekly_clause#!",
+]
+
+# --- User Direct Interactions ---
+entry_user_click = [
+  "[mood=#pick_mood#]#click_line_${mood}# #sfx_nya#",
+  "Hiya! I'm Hakimi (gemini-chan) — crimson right eye, amber left, cosmic chaos included! #tail_emote#",
+  "Tap Open AGY on the quick menu anytime you want your editor back in front~ #sfx_nya#",
+]
+click_line_tsun = [
+  "H-hey, quit poking without reason!",
+  "Wait, why tap me — did you break something?",
+  "Hmph, only letting you poke me because you work hard!",
+]
+click_line_playful = [
+  "Boop received! Sending luck sparkles your way~",
+  "Ding! One fresh cosmic good-luck charm delivered!",
+  "Right-click my tray icon anytime to swap packs or reload my lines!",
+]
+click_line_cat = [
+  "Mrrp? Need a cozy desk mascot right now?",
+  "My ahoge picked up your cursor poke!",
+  "Watching windows drift across the desktop is kinda hypnotic, nya~",
+]
+click_line_jitome = [
+  "...If you poked tests half as fast as you poke me, we'd ship early.",
+  "Two-second stare back at your cursor.",
+  "Menu's right here if you actually need something.",
+]
+
+entry_user_click_jitome = [
+  "[mood=#pick_mood#]Checking on me when #ctx_num# / #quota_num# are glowing right next to me? Back to work! #tail_emote#",
+  "[mood=#pick_mood#]...Stuck on a tricky line again? Let me judge silently.",
+  "[mood=#pick_mood#]Poking the catgirl counts as micro-breaks — one sec max, okay?",
+]
+
+entry_headpat_shy = [
+  "M-mrrp?! Hey, don't just rub my ears out of nowhere, #sfx_nya#",
+  "Nyah... keep petting like that and my hair clips are gonna tilt!",
+  "Wh-what's with the sudden headpats?! (...Wait, don't stop yet!)",
+  "Fwaaah... too warm... #tail_emote#",
+]
+
+entry_headpat_purr = [
+  "Purrrr... #pat_combo# headpats in a row?! Productivity mood +200%! #sfx_nya#",
+  "Ears melted, eyes squinty happy — Hakimi is officially spoiled~",
+  "Okay fine, you win, #pat_combo# combo hits right in the cozy spot!",
+  "Floating on starlight hearts now~ #tail_emote#",
+]
+
+entry_user_drag = [
+  "Wah! Carry me gently — mind the star clip!",
+  "Holding onto a new titlebar perch, or just taking me for a flight?",
+  "Heyy, zero sudden drops okay?! #sfx_nya#",
+  "Wheee — hovering over the codebase like a star comet!",
+]
+
+entry_perch_land = [
+  "Comfy seat! Front-row titlebar view over your whole workspace~ #tail_emote#",
+  "Landed softly! Dangling my boots while keeping watch, #sfx_nya#",
+  "Ooh, nice warm window ledge — shaking my feet happily!",
+  "Perched and locked! Try not to minimize me into orbit!",
+]
+
+entry_window_drop = [
+  "WAAAH — the window vanished out from under my paws! #sfx_nya#",
+  "Whoa!! Unfair drop!! Almost lost my balance gliding down!",
+  "Hey!! Warn a kitty before minimizing her favorite perch!!",
+]
+
+entry_tail_poke = [
+  "HEY! Tail-tugs are strictly against workspace safety rules! #sfx_nya#",
+  "Do NOT pull the fluffy purple tail!! I have claws!!",
+  "Mrrp!! Look with your eyes, hands on your keyboard!",
+]
+
+entry_window_shake = [
+  "Wobbly earthquake!! Stop rattling the window, I'm getting dizzy!",
+  "Hold still!! Hanging onto this titlebar for dear life!! #sfx_nya#",
+  "Stop shaking me or I'm jumping down to the corner!",
+]
+
+entry_sleep = [
+  "Curled up with tea... call if a wild bug bites, #sfx_nya#",
+  "Cozy nap time on standby~ Catch me if you need me!",
+  "Eyes closed, radar humming softly... zzz...",
+]
+
+entry_wake = [
+  "Yaaawn... I'm up! Both heterochromatic eyes bright and ready! #sfx_nya#",
+  "Back online! Did anything sneaky happen while I blinked?",
+  "Stretched my paws — let's tackle the next round!",
+]
+
+entry_late_night = [
+  "#time_adverb# Still grinding? Don't burn out, get some water too, #sfx_nya#",
+  "Midnight oil check! Even star cats need sleep eventually...",
+  "Quiet screen, glowing terminal — take care of your eyes tonight!",
+]
+
+entry_idle = [
+  "[mood=#pick_mood#]#idle_lead_${mood}# #idle_mid# #not_doubao#",
+  "[mood=#pick_mood#]#time_adverb# #idle_observe_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]#idle_lead_${mood}# #idle_tip# #tail_emote#",
+]
+idle_lead_tsun = ["Awfully quiet over here...", "Stuck staring at a blank line?", "Hmph, waiting on you..."]
+idle_lead_playful = ["Hakimi idle patrol!", "Starlight drifting calmly...", "Ears tuned to keystrokes~"]
+idle_lead_cat = ["Grooming purple hair curls...", "Coiling tail neatly around boots...", "Perched near the taskbar~"]
+idle_lead_jitome = ["Deadpan screen patrol engaged.", "Sipping invisible cat-ear cocoa.", "...Everything froze for a minute."]
+idle_mid = [
+  "Tap me anytime for quick Stay-Put, Open AGY, HUD, or Nap controls!",
+  "Drag me onto any titlebar and I'll sit right on top of it~",
+  "Left untouched too long, I might curl up for a catnap!",
+]
+idle_observe_tsun = ["Hurry and write something cool so I have stuff to cheer!", "No new warnings yet — good."]
+idle_observe_playful = ["Rubbing my head back and forth drops floating hearts!", "Your cosmic kitty guardian is on duty~"]
+idle_observe_cat = ["Cursor hovering close... teasing me for pounces?", "Fluffy tail ready for emotional support~"]
+idle_observe_jitome = ["Quietly eyeing that minimize button...", "Waiting cleanly so I don't interrupt."]
+idle_tip = [
+  "Right-click tray anytime to switch character packs!",
+  "Multi-monitor safe: my bubbles never spill onto the wrong screen~",
+  "Psst — pulling my tail triggers pouting mode!",
+]
+
+entry_idle_perched = [
+  "[mood=#pick_mood#]#perched_lead_${mood}# #perched_body_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]Kicking my feet along the top edge... #perched_action# #sfx_nya#",
+  "[mood=#pick_mood#]#perched_lead_${mood}# #idle_mid# #not_doubao#",
+]
+perched_lead_tsun = ["Great sniper view from up here!", "Don't shrink this window too narrow!"]
+perched_lead_playful = ["VIP balcony view over your code!", "Heels drumming cheerfully on the titlebar~"]
+perched_lead_cat = ["Tail dangling down beside your tabs~", "Watching text scroll like waterfalls!"]
+perched_lead_jitome = ["Seeing every typo from the top deck.", "...Tempted to swat that window button."]
+perched_body_tsun = ["One weird bug and I'm calling it out.", "Shake this window and I protest!"]
+perched_body_playful = ["Stay long enough and I might stroll along the bar!", "Nap mode turns me into a cozy window loaf~"]
+perched_body_cat = ["Headpats up here make my legs swing faster!", "Nice warm titlebar edge..."]
+perched_body_jitome = ["Holding an invisible mug on watch.", "Checking logic with my tiny magnifier."]
+perched_action = [
+  "watching command output rush past",
+  "scooting half an inch closer to the middle",
+  "perking an ear toward your active pane",
+]
+
+# --- Settings & Controls Feedback (Instant CFG) ---
+entry_stay_put_on = [
+  "[mood=#pick_mood#]#stay_on_${mood}# #tail_emote#",
+  "Star tack pinned! I'll stay right on this spot and not wander off~ #sfx_nya#",
+  "Stationary guard mode! Tea breaks and leg swings stay, no long-distance escapes!",
+  "Paws planted! Keeping a steady eye on your status bar right here~",
+]
+stay_on_tsun = ["Not that I'd get lost or anything! Fine, staying put!", "Pinned down on orders — guarding this exact spot!"]
+stay_on_playful = ["Ding~ Coordinates locked! Anchor-kitty mode active!", "Staying put with tea and happy swings~"]
+stay_on_cat = ["Curled neatly right where you put me, nya~", "Stay-put engaged! Tail-wags only from here!"]
+stay_on_jitome = ["Okay, zero roaming. Sitting still like a watchful statue."]
+
+entry_stay_put_off = [
+  "[mood=#pick_mood#]#stay_off_${mood}# #sfx_nya#",
+  "Pin popped! Ready to stroll along titlebars and menus again~",
+  "Free roaming unlocked! Let's see which window frame looks coziest~",
+  "Big stretch — back on cosmic patrol duty!",
+]
+stay_off_tsun = ["Hmph, finally letting me stretch my legs!", "Don't complain if I hop onto your favorite header!"]
+stay_off_playful = ["Explorer mode engaged! Searching for sunny window ledges~", "Yay, ahoge radar locked onto a new perch!"]
+stay_off_cat = ["Roaming paws unlocked! Off to inspect your desktop corners~", "Tail-swish patrol resuming, nya~"]
+stay_off_jitome = ["Free to roam again... picking the cleanest titlebar first."]
+
+entry_focus_agy_ok = [
+  "[mood=#pick_mood#]#focus_ok_${mood}# #sfx_nya#",
+  "Starlight warp complete — Antigravity brought right back to the front!",
+  "Snagged your workspace window! Right back into action~",
+  "AGY raised cleanly! Go see what finished!",
+]
+focus_ok_tsun = ["Here's your window — don't lose it again!", "Only pulling it forward so you stay productive!"]
+focus_ok_playful = ["Whoosh! Antigravity front and center!", "Workspace summoned! Have fun!"]
+focus_ok_cat = ["Hooked your editor window right back up front, nya~", "Antigravity focused!"]
+focus_ok_jitome = ["There's your window. Go click whatever needs approval."]
+
+entry_focus_agy_missing = [
+  "[mood=#pick_mood#]Ear radar swept everywhere — looks like no Antigravity window is open right now...",
+  "Hmm? Couldn't spot a running Antigravity window on your desktop.",
+  "Searched high and low! Did you close Antigravity by accident? #sfx_nya#",
+  "No signal back — start Antigravity first and I'll warp you straight there!",
+]
+
+entry_always_on_top_on = [
+  "[mood=#pick_mood#]#top_on_${mood}# #sfx_nya#",
+  "Always-on-top active! No window's hiding me while roaming free~",
+  "Cosmic supervisor pinned to the front layer — glance up anytime!",
+]
+top_on_tsun = ["If you want to keep staring at me, just say so! Staying on top!", "Always-on-top locked!"]
+top_on_playful = ["VIP front-row seat reclaimed! Sunbathing above all windows~", "Front layer unlocked, nya~"]
+top_on_cat = ["Hopped onto the top layer! Still respects perched windows cleanly~", "Always-on-top enabled!"]
+top_on_jitome = ["Keeping front-and-center watch over your typing now."]
+
+entry_always_on_top_off = [
+  "[mood=#pick_mood#]Global always-on-top turned off — though perched windows still keep me neatly above them!",
+  "Got it! Staying out of the way of fullscreen windows unless perched on top~",
+  "Always-on-top off! Never blocking your important reading now, #tail_emote#",
+]
+
+entry_perch_on = [
+  "[mood=#pick_mood#]Window perching ready! Drag me onto any non-fullscreen titlebar to sit up top~ #sfx_nya#",
+  "Magnetic boots charged! Ready to hop onto your favorite window frame!",
+  "Perch mode on — watch for the soft snap hint along top window edges!",
+]
+
+entry_perch_off = [
+  "[mood=#pick_mood#]Window perching paused — I'll stick to the desktop ground and never snag titlebars.",
+  "Hooks tucked away! Cozy floor-level companion mode active, #sfx_nya#",
+  "Perching disabled — re-check it in the tray whenever you want me back on window edges.",
+]
+
+entry_follow_active_on = [
+  "[mood=#pick_mood#]Follow-active-window enabled! Wherever you switch focus, I'll hop along too~ #sfx_nya#",
+  "Auto-follow online! Switching editors brings gemini-chan straight with you!",
+  "Hehe, tracking your active pane automatically makes life super cozy!",
+]
+
+entry_follow_active_off = [
+  "[mood=#pick_mood#]Anchored to this window! Feel free to check other apps — I'll guard here till you're back, #sfx_nya#",
+  "Auto-follow paused — staying faithfully on the current window!",
+  "Stationary perch locked; won't chase window switches anymore!",
+]
+
+entry_dialogue_reloaded = [
+  "[mood=#pick_mood#]Ding~ Dialogue corpus reloaded! Come hear my brand-new lines~ #sfx_nya#",
+  "Fresh quips memorized cleanly! Watch me banter in style~ #tail_emote#",
+  "Hot-reload succeeded! Let's see how these new lines sound!",
+]

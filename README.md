@@ -1,5 +1,7 @@
 # 哈基米反重力桌宠（Antigravity Desktop Pet）
 
+**简体中文** | [English](README_EN.md)
+
 一款专为 **Antigravity** 打造的超轻量 Windows 桌面陪伴应用。它会常驻在你屏幕边缘或常用窗口顶边，一边陪你写代码、排查报错、盯着上下文与额度变化，一边根据你当前的工作状态给出鲜活的性格吐槽与表情动作。
 
 开箱内置两套风格迥异、附带专属 UI 皮肤与角色台词的 `.zip` 角色包：
@@ -38,8 +40,8 @@
   - 状态面板可根据角色包自动切换整套边框、配色与状态徽章。
 - **零 Token 消耗的台词系统**：
   - 完全在本地触发，句式变化丰富，会结合你当前的项目名称、工具报错、步骤进度或剩余额度自然接话，不重复车轱辘话。
-- **单文件 `.zip` 角色包热切换**：
-  - 每个角色就是一个独立的 `.zip` 压缩包（含立绘部件、12 种表情、多姿态、小道具、专属台词和 UI 皮肤），放到 `assets/packs/` 目录后即可在托盘右键菜单一键秒切。
+- **单文件 `.zip` 角色包热切换与中英双语切换**：
+  - 每个角色就是一个独立的 `.zip` 压缩包（含立绘部件、12 种表情、多姿态、小道具、专属台词和 UI 皮肤），放到 `assets/packs/` 目录后即可在托盘右键菜单一键秒切；支持自动跟随系统语言或通过托盘菜单 `语言 / Language` 实时切换中文 / English。
 
 ---
 
@@ -47,7 +49,7 @@
 
 ### 1. 下载并运行（Windows 10 / 11）
 
-1. 前往本仓库右侧的 **[Releases](../../releases)** 页面，下载最新的 **`gemini-chan-windows-x86_64.zip`**。
+1. 前往本仓库右侧的 **[Releases](https://github.com/horasal/antigravity-gemini-pet/releases)** 页面，下载最新的 **`gemini-chan-windows-x86_64.zip`**。
 2. 将压缩包完整解压到任意本地目录（保持 `gemini-chan.exe` 与同级的 `assets/` 目录在一起）。
 3. 双击 **`gemini-chan.exe`** 即可启动桌宠，右下角系统托盘也会同步出现图标。
 
@@ -62,7 +64,7 @@
 
 ### 3. 添加或分享更多角色包
 
-1. 从 **[Releases](../../releases)** 或社区获取单独的 `xxx.zip` 角色包。
+1. 从 **[Releases](https://github.com/horasal/antigravity-gemini-pet/releases)** 或社区获取单独的 `xxx.zip` 角色包。
 2. 直接把 `.zip` 文件放进解压目录下的 `assets/packs/` 文件夹。
 3. 右键系统托盘图标 -> 在「切换角色包」子菜单中选择新角色即可立即生效。
 

@@ -3,6 +3,8 @@
   "displayName": "哈基米反重力桌宠",
   "description": "超轻量 Antigravity 桌面宠物：内置多角色 .zip 角色包热切换（哈基米 / 雾宁），支持窗口顶边蹲坐、零黑框实时会话流与 CTX/配额双环监控。",
   "version": "0.1.0",
+  "homepage": "https://github.com/horasal/antigravity-gemini-pet",
+  "repository": "https://github.com/horasal/antigravity-gemini-pet",
   "logo": "assets/logo.png",
   "suggestedPrompts": [
     "帮我检查这个项目的构建状态并修掉报错",
