@@ -11,6 +11,11 @@
 ## 视觉效果预览
 
 <p align="center">
+  <img src="docs/demo.gif" alt="哈基米反重力桌宠实机动态演示" width="75%" /><br/>
+  <sub><b>实机动态演示</b>：Live2D 部件呼吸摇曳、拖拽互动与双环状态仪实时显示</sub>
+</p>
+
+<p align="center">
   <img src="docs/title.png" alt="哈基米反重力桌宠多种姿态与双环状态仪展示" width="90%" /><br/>
   <sub><b>多姿态与双环状态仪</b>：展示开心问候、手持放大镜专注检查、日常陪伴与蜷缩睡眠等丰富形态</sub>
 </p>
@@ -19,8 +24,6 @@
   <img src="docs/screenshot1.png" alt="Antigravity 任务步骤实时联动气泡与双环 HUD" width="90%" /><br/>
   <sub><b>Antigravity 实时工作联动</b>：同步感知当前任务清单进度与上下文 / 5h 配额消耗，并以角色口吻给出吐槽气泡</sub>
 </p>
-
->  **动态效果**：点击查看实机演示录像 → [docs/demo.mp4](docs/demo.mp4)
 
 ---
 
