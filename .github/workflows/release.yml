@@ -1,0 +1,98 @@
+name: Release Windows Bundle
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional tag name to publish a GitHub Release (e.g. v0.1.0). Leave empty for dry-run artifact build."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build & Package Windows Release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run test suite
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Verify Windows GUI subsystem (PE_SUBSYSTEM=2)
+        shell: pwsh
+        run: |
+          $bytes = [System.IO.File]::ReadAllBytes("target/release/gemini-chan.exe")
+          $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
+          $subsystem = [System.BitConverter]::ToUInt16($bytes, $peOffset + 4 + 20 + 68)
+          Write-Host "PE_SUBSYSTEM=$subsystem"
+          if ($subsystem -ne 2) {
+            throw "Expected PE_SUBSYSTEM=2 (Windows GUI), got $subsystem"
+          }
+
+      - name: Validate bundled character packs
+        shell: pwsh
+        run: |
+          .\target\release\gemini-chan.exe validate-pack assets\packs\gemini-chibi.zip | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "gemini-chibi.zip validation failed ($LASTEXITCODE)" }
+          .\target\release\gemini-chan.exe validate-pack assets\packs\wuning-silver-palace.zip | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "wuning-silver-palace.zip validation failed ($LASTEXITCODE)" }
+
+      - name: Stage distributable files & archives
+        shell: pwsh
+        run: |
+          $stage = "dist\gemini-chan"
+          $out = "release_artifacts"
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "dist", $out
+          New-Item -ItemType Directory -Force "$stage\assets\fonts", "$stage\assets\packs", "$stage\assets\dialogue", "$stage\plugin\assets", "$stage\skills", $out | Out-Null
+
+          Copy-Item "target\release\gemini-chan.exe" "$stage\"
+          Copy-Item "README.md", "LICENSE" "$stage\"
+          Copy-Item "assets\fonts\*" "$stage\assets\fonts\"
+          Copy-Item "assets\packs\*.zip" "$stage\assets\packs\"
+          Copy-Item "assets\dialogue\*.toml" "$stage\assets\dialogue\"
+          Copy-Item "plugin\plugin.json", "plugin\hooks.json", "plugin\README.md" "$stage\plugin\"
+          Copy-Item "plugin\assets\logo.png" "$stage\plugin\assets\"
+          Copy-Item -Recurse "docs\skills\gemini-chan-pet-maker" "$stage\skills\gemini-chan-pet-maker"
+
+          Compress-Archive -Path "$stage\*" -DestinationPath "$out\gemini-chan-windows-x86_64.zip" -CompressionLevel Optimal
+          Copy-Item "assets\packs\gemini-chibi.zip" "$out\gemini-chibi.zip"
+          Copy-Item "assets\packs\wuning-silver-palace.zip" "$out\wuning-silver-palace.zip"
+
+          $hashes = Get-ChildItem "$out\*.zip" | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          }
+          $utf8NoBom = New-Object System.Text.UTF8Encoding $false
+          [System.IO.File]::WriteAllLines((Join-Path (Resolve-Path $out) "SHA256SUMS.txt"), [string[]]$hashes, $utf8NoBom)
+          Get-ChildItem $out | Format-Table Name, Length
+
+      - name: Upload workflow build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemini-chan-windows-release
+          path: release_artifacts/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release_artifacts/gemini-chan-windows-x86_64.zip
+            release_artifacts/gemini-chibi.zip
+            release_artifacts/wuning-silver-palace.zip
+            release_artifacts/SHA256SUMS.txt

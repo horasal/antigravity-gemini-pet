@@ -1,0 +1,23 @@
+# Build outputs and local binaries
+/target/
+/gemini-chan.exe
+/dist/
+/release_artifacts/
+**/*.rs.bk
+*.pdb
+*.log
+*.tmp
+*.swp
+
+# Raw illustration sheets and unpacked working pack folders
+# Tracked packs are distributed as single .zip archives under /assets/packs/*.zip
+/assets/raw/
+/assets/raw_*/
+/assets/packs/*/
+!/assets/packs/*.zip
+**/preview_*.png
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini

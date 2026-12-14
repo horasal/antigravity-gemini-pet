@@ -1,0 +1,1177 @@
+# 雾宁（《白银之城》）独立私家侦探 · 多层递归 CFG 吐槽与案情播报词库
+# 人设基调：沉稳冷静 · 理性克制 · 带黑色幽默与宿命感的御姐名侦探（「乌鸦的爪牙」）
+
+# ==============================================================================
+# Stage 2: Specificity Matching Rules
+# ==============================================================================
+
+[[rules]]
+id = "session_start"
+topic = "greeting"
+priority = 10
+urgency = 5
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_session_start"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+]
+
+[[rules]]
+id = "error_streak_rust"
+topic = "error_streak"
+priority = 18
+urgency = 10
+cooldown_secs = 14.0
+weight = 1.5
+entry = "entry_error_streak_rust"
+expression = "jitome"
+predicates = [
+  { key = "event_kind", op = "eq", value = "PostToolUse" },
+  { key = "has_error", op = "eq", value = "true" },
+  { key = "lang_stack", op = "eq", value = "rust" },
+  { key = "error_streak", op = "gte", value = 3 },
+]
+
+[[rules]]
+id = "error_streak_general"
+topic = "error_streak"
+priority = 14
+urgency = 9
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_error_streak"
+expression = "aggrieved"
+predicates = [
+  { key = "event_kind", op = "eq", value = "PostToolUse" },
+  { key = "has_error", op = "eq", value = "true" },
+  { key = "error_streak", op = "gte", value = 3 },
+]
+
+[[rules]]
+id = "tool_error_single"
+topic = "tool_error"
+priority = 8
+urgency = 6
+cooldown_secs = 8.0
+weight = 1.0
+entry = "entry_tool_error"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "eq", value = "PostToolUse" },
+  { key = "has_error", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "working_high_ctx"
+topic = "working"
+priority = 9
+urgency = 2
+cooldown_secs = 22.0
+weight = 1.2
+entry = "entry_working_high_ctx"
+expression = "jitome"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "ctx_pct", op = "gte", value = 72.0 },
+]
+
+[[rules]]
+id = "working_low_quota"
+topic = "working"
+priority = 9
+urgency = 2
+cooldown_secs = 22.0
+weight = 1.1
+entry = "entry_working_low_quota"
+expression = "pout"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "quota_pct", op = "lte", value = 25.0 },
+]
+
+[[rules]]
+id = "working_late_night"
+topic = "working"
+priority = 8
+urgency = 1
+cooldown_secs = 28.0
+weight = 1.0
+entry = "entry_working"
+expression = "drowsy"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "is_late_night", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "working_rust"
+topic = "working"
+priority = 7
+urgency = 1
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_working"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "lang_stack", op = "eq", value = "rust" },
+]
+
+[[rules]]
+id = "working_ts"
+topic = "working"
+priority = 7
+urgency = 1
+cooldown_secs = 14.0
+weight = 1.1
+entry = "entry_working"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "lang_stack", op = "eq", value = "typescript" },
+]
+
+[[rules]]
+id = "working_python"
+topic = "working"
+priority = 7
+urgency = 1
+cooldown_secs = 14.0
+weight = 1.1
+entry = "entry_working"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "lang_stack", op = "eq", value = "python" },
+]
+
+[[rules]]
+id = "working_general"
+topic = "working"
+priority = 4
+urgency = 0
+cooldown_secs = 14.0
+weight = 1.0
+entry = "entry_working"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+]
+
+[[rules]]
+id = "stop_high_ctx"
+topic = "ctx_alert"
+priority = 12
+urgency = 6
+cooldown_secs = 90.0
+weight = 1.2
+entry = "entry_high_ctx"
+expression = "jitome"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "ctx_pct", op = "gte", value = 75.0 },
+]
+
+[[rules]]
+id = "stop_low_quota"
+topic = "quota_alert"
+priority = 14
+urgency = 7
+cooldown_secs = 180.0
+weight = 1.2
+entry = "entry_low_quota"
+expression = "aggrieved"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "quota_pct", op = "lte", value = 20.0 },
+]
+
+[[rules]]
+id = "stop_high_cache"
+topic = "cache_praise"
+priority = 9
+urgency = 2
+cooldown_secs = 60.0
+weight = 1.1
+entry = "entry_high_cache"
+expression = "smug"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "cache_hit_pct", op = "gte", value = 60.0 },
+]
+
+[[rules]]
+id = "stop_success"
+topic = "done"
+priority = 5
+urgency = 2
+cooldown_secs = 10.0
+weight = 1.0
+entry = "entry_stop_done"
+expression = "smile"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+]
+
+[[rules]]
+id = "stop_hud_hidden_report"
+topic = "done"
+priority = -15
+urgency = 2
+cooldown_secs = 10.0
+weight = 1.0
+entry = "entry_hud_hidden_stop"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "hud_hidden", op = "eq", value = "true" },
+  { key = "has_telemetry", op = "eq", value = "true" },
+]
+
+# --- Live Transcript Stream & 5h Refresh Easter Egg ---
+
+[[rules]]
+id = "session_switched"
+topic = "live_session"
+priority = 10
+urgency = 4
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_session_switched"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionSwitched" },
+]
+
+[[rules]]
+id = "waiting_user_input"
+topic = "live_attention"
+priority = 16
+urgency = 8
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_waiting_user_input"
+expression = "serious"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "WaitingUserInput" },
+]
+
+[[rules]]
+id = "step_error"
+topic = "live_error"
+priority = 12
+urgency = 6
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_step_error"
+expression = "jitome"
+predicates = [
+  { key = "event_kind", op = "eq", value = "StepError" },
+]
+
+[[rules]]
+id = "plan_to_exec"
+topic = "live_plan"
+priority = 10
+urgency = 4
+cooldown_secs = 8.0
+weight = 1.0
+entry = "entry_plan_to_exec"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "eq", value = "PlanToExec" },
+]
+
+[[rules]]
+id = "plan_to_review"
+topic = "live_plan"
+priority = 10
+urgency = 4
+cooldown_secs = 8.0
+weight = 1.0
+entry = "entry_plan_to_review"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "eq", value = "PlanToReview" },
+]
+
+[[rules]]
+id = "step_progress"
+topic = "live_progress"
+priority = 8
+urgency = 2
+cooldown_secs = 10.0
+weight = 1.0
+entry = "entry_step_progress"
+expression = "smile"
+predicates = [
+  { key = "event_kind", op = "eq", value = "StepProgress" },
+]
+
+[[rules]]
+id = "focus_updated"
+topic = "live_focus"
+priority = 6
+urgency = 1
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_focus_updated"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "eq", value = "FocusUpdated" },
+]
+
+[[rules]]
+id = "tool_activity"
+topic = "live_tool"
+priority = 6
+urgency = 1
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_tool_activity"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ToolActivity" },
+]
+
+[[rules]]
+id = "quota_refreshed"
+topic = "easter_egg"
+priority = 16
+urgency = 7
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_quota_refreshed"
+expression = "smug"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "QuotaRefreshed" },
+]
+
+# --- Direct User Interactions ---
+
+[[rules]]
+id = "headpat_combo_high"
+topic = "headpat"
+priority = 16
+urgency = 8
+cooldown_secs = 0.0
+weight = 1.4
+entry = "entry_headpat_calm_soft"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserHeadpat" },
+  { key = "headpat_combo", op = "gte", value = 3 },
+]
+
+[[rules]]
+id = "headpat_normal"
+topic = "headpat"
+priority = 10
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_headpat_composed"
+expression = "shy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserHeadpat" },
+]
+
+[[rules]]
+id = "perch_land"
+topic = "perch"
+priority = 12
+urgency = 5
+cooldown_secs = 4.0
+weight = 1.0
+entry = "entry_perch_land"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PerchLand" },
+]
+
+[[rules]]
+id = "window_drop"
+topic = "window_drop"
+priority = 18
+urgency = 9
+cooldown_secs = 2.0
+weight = 1.0
+entry = "entry_window_drop"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "WindowDrop" },
+]
+
+[[rules]]
+id = "agy_turn_done"
+topic = "done"
+priority = 8
+urgency = 4
+cooldown_secs = 6.0
+weight = 1.1
+entry = "entry_agy_turn_done"
+expression = "smug"
+predicates = [
+  { key = "event_kind", op = "eq", value = "AgyTurnDone" },
+]
+
+[[rules]]
+id = "user_drag"
+topic = "drag"
+priority = 14
+urgency = 7
+cooldown_secs = 3.0
+weight = 1.0
+entry = "entry_user_drag"
+expression = "jitome"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserDrag" },
+]
+
+[[rules]]
+id = "tail_poke"
+topic = "tail_poke"
+priority = 15
+urgency = 8
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_tail_poke"
+expression = "jitome"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "TailPoke" },
+]
+
+[[rules]]
+id = "window_shake"
+topic = "window_shake"
+priority = 16
+urgency = 9
+cooldown_secs = 3.0
+weight = 1.0
+entry = "entry_window_shake"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "WindowShake" },
+]
+
+[[rules]]
+id = "late_night_idle"
+topic = "late_night"
+priority = 11
+urgency = 4
+cooldown_secs = 180.0
+weight = 1.2
+entry = "entry_late_night"
+expression = "drowsy"
+predicates = [
+  { key = "event_kind", op = "eq", value = "IdleTick" },
+  { key = "is_late_night", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "sleep_enter"
+topic = "sleep"
+priority = 10
+urgency = 3
+cooldown_secs = 10.0
+weight = 1.0
+entry = "entry_sleep"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "Sleep" },
+]
+
+[[rules]]
+id = "wake_up"
+topic = "wake"
+priority = 10
+urgency = 3
+cooldown_secs = 6.0
+weight = 1.0
+entry = "entry_wake"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "Wake" },
+]
+
+[[rules]]
+id = "user_click"
+topic = "click"
+priority = 8
+urgency = 4
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_user_click"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserClick" },
+]
+
+[[rules]]
+id = "user_click_jitome"
+topic = "click"
+priority = -2
+urgency = 4
+cooldown_secs = 0.0
+weight = 0.6
+entry = "entry_user_click_jitome"
+expression = "jitome"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserClick" },
+  { key = "hud_hidden", op = "eq", value = "false" },
+]
+
+[[rules]]
+id = "click_hud_hidden_report"
+topic = "click"
+priority = -12
+urgency = 4
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_hud_hidden_click"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserClick" },
+  { key = "hud_hidden", op = "eq", value = "true" },
+  { key = "has_telemetry", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "idle_perched"
+topic = "idle"
+priority = 4
+urgency = 0
+cooldown_secs = 28.0
+weight = 1.1
+entry = "entry_idle_perched"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "IdleTick" },
+  { key = "is_perched", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "idle_quip"
+topic = "idle"
+priority = 2
+urgency = 0
+cooldown_secs = 28.0
+weight = 1.0
+entry = "entry_idle"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "IdleTick" },
+]
+
+# --- Settings & Controls Feedback (Instant CFG) ---
+
+[[rules]]
+id = "stay_put_on"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_stay_put_on"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "StayPutOn" },
+]
+
+[[rules]]
+id = "stay_put_off"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_stay_put_off"
+expression = "poised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "StayPutOff" },
+]
+
+[[rules]]
+id = "focus_agy_ok"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_focus_agy_ok"
+expression = "serious"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "FocusAgyOk" },
+]
+
+[[rules]]
+id = "focus_agy_missing"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_focus_agy_missing"
+expression = "jitome"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "FocusAgyMissing" },
+]
+
+[[rules]]
+id = "always_on_top_on"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_always_on_top_on"
+expression = "smug"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "AlwaysOnTopOn" },
+]
+
+[[rules]]
+id = "always_on_top_off"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_always_on_top_off"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "AlwaysOnTopOff" },
+]
+
+[[rules]]
+id = "perch_on"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_perch_on"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PerchOn" },
+]
+
+[[rules]]
+id = "perch_off"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_perch_off"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PerchOff" },
+]
+
+[[rules]]
+id = "follow_active_on"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_follow_active_on"
+expression = "serious"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "FollowActiveOn" },
+]
+
+[[rules]]
+id = "follow_active_off"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_follow_active_off"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "FollowActiveOff" },
+]
+
+[[rules]]
+id = "dialogue_reloaded"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_dialogue_reloaded"
+expression = "starry"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "DialogueReloaded" },
+]
+
+# ==============================================================================
+# Stage 3: Multi-Layer Recursive CFG Grammar — 雾宁（白银之城）
+# ==============================================================================
+
+[grammar]
+pick_mood = [
+  { text = "cool", weight = 1.2 },
+  { text = "sharp", weight = 1.1 },
+  { text = "poised", weight = 1.0 },
+  { text = "keen", weight = 1.1 },
+]
+
+act_emote = [
+  { text = "（轻压了一下礼帽帽檐）", weight = 1.0, tags = ["act:hat"] },
+  { text = "（指尖慢条斯理地叩了叩案卷边角）", weight = 1.0, tags = ["act:note"] },
+  { text = "（绯红眼眸冷冷一掠）", weight = 0.9, tags = ["act:gaze"] },
+  { text = "（紫衬黑披风在肩后收拢）", weight = 0.8, tags = ["act:cape"] },
+  { text = "（轻晃手中的银边怀表）", weight = 0.8, tags = ["act:watch"] },
+  { text = "", weight = 1.6 },
+]
+
+# --- Session Start ---
+entry_session_start = [
+  { text = "切入正题吧，在你死无对证之前。#start_body_cool# #act_emote#", weight = 1.5 },
+  "[mood=#pick_mood#]#time_adverb#，#opener_start_${mood}#。关于 #project_name#，#start_body_${mood}# #act_emote#",
+  "[mood=#pick_mood#]#opener_start_${mood}#。#project_clause##start_follow_${mood}# #act_emote#",
+  "白银之城的人总喜欢把秘密埋在光鲜的抽象层底下——#project_clause#正好，我们逐层剥开。#act_emote#",
+]
+opener_start_cool = [
+  "我是独立侦探雾宁，代号「乌鸦的爪牙」",
+  "伦敦——不，白银之城的雾刚散，新的委托先送上门了",
+  "把零碎日志摊上桌面吧，情绪解决不了疑案",
+  "从现在起，这套工作区的异常链路归我接手研判",
+]
+opener_start_sharp = [
+  "先说好，我不收留毫无逻辑的借口",
+  "三年前的大火都没烧掉的执念，别告诉我会被几行警告吓退",
+  "证人席和编译输出一样，往往在关键时刻沉默",
+  "既然找上「乌鸦的爪牙」，就按我的调查规矩来",
+]
+opener_start_poised = [
+  "点一杯绯红特调的工夫，先顺一遍案卷提纲如何",
+  "礼帽戴稳了，怀表也已校准",
+  "秩序底下永远藏着暗流，先稳住呼吸观察吧",
+  "这桩代码委托的成色，足够拿来做一局冷静推演",
+]
+opener_start_keen = [
+  "现场痕迹还算新鲜，#lang_label# 的线索链尚未冷却",
+  "把 #project_name# 的案卷编号登记进调查板了",
+  "白银枪「Murder of Crows」在侧——希望本次排查无需动武",
+  "案情摘要已建档，所有改动都在视线范围内",
+]
+start_body_cool = [
+  "证据链比嘴硬管用得多。",
+  "我会替你盯住上下文水位与异常痕迹。",
+  "别让关键伏笔淹没在冗长日志里。",
+]
+start_body_sharp = [
+  "你刚才提交的想法里最好没有藏着低级破绽。",
+  "若有人想趁乱埋雷，我会先一步钉死在证据板上。",
+  "少兜圈子，直奔核心现场。",
+]
+start_body_poised = [
+  "不急，一步步把真凶从堆栈角落揪出来。",
+  "配额余量与上下文细节我都替你记着。",
+  "希望这回是件无需反复返工的干净委托。",
+]
+start_body_keen = [
+  "每一个报错堆栈都是凶手留下的鞋印。",
+  "准备好用事实和单测说话了吗？",
+  "先把假定收起，让终端输出开口做证。",
+]
+start_follow_cool = ["保持理性，开始排查。", "从最可疑的文件入手。"]
+start_follow_sharp = ["耐心与枪膛里的银弹同样有限，直入主题。", "我会盯牢每一次关键变更。"]
+start_follow_poised = ["我在窗沿上替你把着第一道关卡。", "有异动随时呼唤即可。"]
+start_follow_keen = ["工具调用轨迹正在同步存档。", "让我们看看 #lang_label# 现场留了什么。"]
+
+# --- Working Events (PreToolUse / PreInvocation) ---
+entry_working = [
+  "[mood=#pick_mood#]#work_lead_${mood}# #file_mention##work_body_${mood}# #act_emote#",
+  "[mood=#pick_mood#]案卷交由 #model_label# 跟进中——#cmd_short# 正在核验证词，#work_tail_${mood}# #act_emote#",
+  "[mood=#pick_mood#]#work_observe_${mood}# #work_body_${mood}#",
+  "社会是一个混沌系统——而连接 #lang_label# 这些碎片的是逻辑，#work_tail_${mood}# #act_emote#",
+]
+work_lead_cool = ["调阅现场记录：", "提取关键物证：", "核对这一环时间线：", "锁定当前嫌疑区间——"]
+work_lead_sharp = ["别在眼皮底下做手脚：", "看看这步命令敢露出什么马脚——", "审讯室灯光打向", "逐帧拆解这处辩解："]
+work_lead_poised = ["借着微光翻看", "端详着银质怀表等候", "从容梳理", "在思维宫殿里拼合"]
+work_lead_keen = ["顺藤摸瓜排查", "现场取证推进至", "比对 #lang_label# 笔迹与", "顺着线索链核对"]
+work_body_cool = ["每一条改动都有因果，漏掉一处便会重审。", "事实不会撒谎，日志亦然。", "推演进行中，保持冷静。"]
+work_body_sharp = ["要是这步测试也敢报假账，别怪我拉下帽檐审个彻底。", "谎言里往往藏着三个破绽，我已经看见第一个了。", "继续，让证据自己浮出水面。"]
+work_body_poised = ["优雅地收口需要比急躁多三分的耐心。", "让指令依次落地，不必急于催促。", "乌鸦只在尘埃落定前盘旋。"]
+work_body_keen = ["放大镜正对准边界条件与返回值。", "别放过任何一个边缘分支的微弱杂音。", "档案记录更新中，逻辑链条尚且闭环。"]
+work_tail_cool = ["不要破坏案发现场的原始状态。", "稳妥推进即可。", "我就在旁边看着。"]
+work_tail_sharp = ["但愿这次不会顺藤摸出另一个历史遗留坑。", "跑完见真章。", "别给下轮返工留把柄。"]
+work_tail_poised = ["恰如其分的节奏最省精力。", "静候这一幕收场。", "且看推演结果。"]
+work_tail_keen = ["留意上游依赖的证词是否吻合。", "证据链还缺最后一枚扣环。", "再核一遍总没错。"]
+work_observe_cool = ["思路尚算清晰，#model_label# 正按清单收拢细节。", "线索尚未散架，继续沿着逻辑线往前推。"]
+work_observe_sharp = ["把精力省在刃口上——别让无谓的猜测污染上下文。", "这波推理算是切到了几分要害。"]
+work_observe_poised = ["哪怕是在混乱的白银街头，步调也不该自乱。", "手头案情正一层层显影。"]
+work_observe_keen = ["正在跟踪 #lang_label# 模块的每一次细微异动。", "现场痕迹很完整，适合一举合围。"]
+
+entry_working_high_ctx = [
+  "[mood=#pick_mood#]上下文卷宗已厚达 #ctx_num#（#ctx_k#），再把无关证据硬塞进来，连我的思维宫殿也会拥堵。#act_emote#",
+  "[mood=#pick_mood#]提醒一句，记忆案卷撑到 #ctx_num# 了——只保留关键证物与核心线索才是上策。#act_emote#",
+  "[mood=#pick_mood#]#ctx_k# 的卷宗堆得比治安总局旧档案库还高了，考虑适时精简会话焦点吗？",
+]
+
+entry_working_low_quota = [
+  "[mood=#pick_mood#]注意，五小时配额只余 #quota_num##reset_clause#；弹药见底时更要一击必中，减少无谓试错。#act_emote#",
+  "[mood=#pick_mood#]配额警示线逼近 #quota_num#。省下冗余调用，让 #model_label# 把精力花在刀刃上。",
+  "[mood=#pick_mood#]白银枪弹匣余量仅 #quota_num#——避免不必要的交锋，精确推演后再扣扳机。",
+]
+
+# --- Errors & Streaks ---
+entry_error_streak_rust = [
+  "[mood=#pick_mood#]连续 #err_count# 次被 Rust 借用检查拦在审讯门外——所有权流向明明就摆在明面上。#act_emote#",
+  "[mood=#pick_mood#]已经是第 #err_count# 轮红字了。编译器的判词比任何治安官都铁面，老老实实重画生命周期证词吧。",
+  "[mood=#pick_mood#]借用检查连判 #err_count# 次驳回起诉——停下来重读一遍所有权归属，比硬撞省半小时。",
+]
+
+entry_error_streak = [
+  "[mood=#pick_mood#]同一处迷雾里已经绕行 #err_count# 圈了；线索链在这里已经断裂，换个切口查起吧。#act_emote#",
+  "[mood=#pick_mood#]连错 #err_count# 次不是巧合，是推理前提本身站不住脚。停下五秒，重审原始假设。",
+  "[mood=#pick_mood#]案发现场第三次跳出红灯了……耐心和银弹都有限，请先把根因定位清楚。",
+]
+
+entry_tool_error = [
+  "[mood=#pick_mood#]刚才的现场取证碰了一鼻子灰——#err_react_${mood}# #act_emote#",
+  "[mood=#pick_mood#]指令传回一份异常证词，#err_react_${mood}#",
+]
+err_react_cool = ["不算意外，把报错路径登记进排除表即可。", "换一条路径验证，总能绕过暗门。"]
+err_react_sharp = ["凶手留下的绊马索而已，看清高度迈过去便是。", "证词前后矛盾了，再审一次就露馅。"]
+err_react_poised = ["细小的波折还在掌控之中，不急。", "好戏往往在第一处破绽出现后才真正开场。"]
+err_react_keen = ["出错位置正是突破口，放大检查日志上下文。", "记录这条异常信号，与上一轮状态比对看看。"]
+
+# --- Stop / Done ---
+entry_stop_done = [
+  "[mood=#pick_mood#]#stop_lead_${mood}# #stop_body_${mood}# #act_emote#",
+  "[mood=#pick_mood#]真相不怕迟到——这一步卷宗已经按序归档。#stop_body_${mood}#",
+]
+stop_lead_cool = ["结案提示：", "这一轮核验已全部落下：", "推理闭环完成——"]
+stop_lead_sharp = ["还算像样，这桩局部委托结案了。", "勉强过关——算你躲过复审一劫。"]
+stop_lead_poised = ["尘埃落定，恰如其分。", "如同一杯收尾干脆的鸡尾酒，"]
+stop_lead_keen = ["证据链合拢无误——", "全部验证记录落档完毕："]
+stop_body_cool = ["可以推进下一段排查，或由你验收结论。", "现场保持干净，无多余残留。"]
+stop_body_sharp = ["只要你别在提交前又临时心血来潮乱改三行。", "不过暗处的细节仍建议自己亲眼复查一眼。"]
+stop_body_poised = ["接下来是继续深挖，还是歇息片刻？", "桌面暂时清净，适合整理下一份线索。"]
+stop_body_keen = ["欢迎随时抽检关键改动文件。", "逻辑线完整，可以交付。"]
+
+entry_high_ctx = [
+  "[mood=#pick_mood#]结案提示：当前上下文记忆已经占到 #ctx_num#（#ctx_k#）。再往深追下去，案卷会沉得拖垮推演效率。#act_emote#",
+  "[mood=#pick_mood#]这一轮收工了，不过 #ctx_num# 的上下文负荷摆在眼前——建议择机开新卷宗继续。#act_emote#",
+]
+
+entry_low_quota = [
+  "[mood=#pick_mood#]本轮调查完成，但五小时配额仅余 #quota_num##reset_clause#——注意分配余下弹药。",
+  "[mood=#pick_mood#]结论已经递交，配额却跌破警戒线（#quota_num#）。接下来每一步都得更克制才行。",
+]
+
+entry_high_cache = [
+  "[mood=#pick_mood#]#model_label# 这次推理颇为利落：上下文复用率高达 #cache_num#，没有多余的精力浪费。#act_emote#",
+  "[mood=#pick_mood#]#cache_num# 的档案命中率……记忆宫殿调取顺滑得很，省下了不少弹药与时间。",
+]
+
+entry_agy_turn_done = [
+  "[mood=#pick_mood#]#stop_lead_${mood}# 这一回合的所有证据都摊开在桌面上了，请你过目定夺。#act_emote#",
+  "[mood=#pick_mood#]案卷报告已递交——#stop_body_${mood}#",
+]
+
+# --- Live Transcript & Easter Egg ---
+entry_session_switched = [
+  "[mood=#pick_mood#]档案柜翻至新案卷：#session_title#。让我们从头核对现场线索。#act_emote#",
+  "[mood=#pick_mood#]视线移向 #session_title#——旧谜题暂且搁置，先切入眼前的正题吧。#act_emote#",
+  "[mood=#pick_mood#]接手新委托档案 #session_title#；希望这次的线索比上一件诚实些。",
+  "[mood=#pick_mood#]从混乱线索中抽出 #session_title# 这份新卷宗，逻辑梳理开始。",
+]
+
+entry_waiting_user_input = [
+  "[mood=#pick_mood#]工作区停在分岔口等待你的裁决了——切过去给个明确答复，别让线索凉在桌面。#act_emote#",
+  "[mood=#pick_mood#]乌鸦停在枝头提示：Antigravity 正在等你拍板确认下一步方向。",
+  "[mood=#pick_mood#]审讯室另一端正等着你的指令；点「唤起AGY」就能直接回到现场。",
+  "[mood=#pick_mood#]证据已摆齐，剩下的签字权在你手里，尽快过去处理吧。",
+]
+
+entry_step_error = [
+  "[mood=#pick_mood#]推演链路在中途卡了一声——不碍事，已经记下异常位置并继续顺着线索反查。#act_emote#",
+  "[mood=#pick_mood#]前方踩中一处陷阱机关，看来那份前提证词有些水分。",
+  "[mood=#pick_mood#]步骤传回一声警戒红响……别慌，我盯着异常轨迹的走向。",
+  "[mood=#pick_mood#]刚才这步撞上了隐蔽的暗锁，正在绕开死角重算路径。",
+]
+
+entry_plan_to_exec = [
+  "[mood=#pick_mood#]案情推演完毕，推理进入实证执行阶段——看我的银弹落在实处吧。#act_emote#",
+  "[mood=#pick_mood#]侦探笔记合拢：方案已经定稿，动手修改现场代码。",
+  "[mood=#pick_mood#]从推测跨向实操；希望执行轨迹跟蓝图一样克制干净。",
+  "[mood=#pick_mood#]行动方案获批，白银枪校准完毕——正式施工。",
+]
+
+entry_plan_to_review = [
+  "[mood=#pick_mood#]收枪暂缓，先回退到复核桌前逐条验证计划漏洞。#act_emote#",
+  "[mood=#pick_mood#]鲁莽行动比迟疑更致命——AGY 正把草案摊开再审一遍。",
+  "[mood=#pick_mood#]先别急着动手，让我和方案一起把边界条件核对清楚。",
+  "[mood=#pick_mood#]暂停前推，回到思维宫殿检查有没有遗漏不在场证明。",
+]
+
+entry_step_progress = [
+  "[mood=#pick_mood#]侦探手记划过一项（#step_progress#）：#active_step#，脉络愈发清晰了。#act_emote#",
+  "[mood=#pick_mood#]在证据板上钉下一颗铜钉，进度 #step_progress# ——正逼近 #active_step#。",
+  "[mood=#pick_mood#]步骤清单稳步收拢（#step_progress#）：下一步焦点指向 #active_step#。",
+  "[mood=#pick_mood#]推进标记确认：#active_step#（#step_progress#），尚未发现偏航。",
+]
+
+entry_focus_updated = [
+  "[mood=#pick_mood#]镜头收紧，当前调查重心落到「#focus_text#」上。#act_emote#",
+  "[mood=#pick_mood#]注意力已校准至新焦点：#focus_text#。",
+  "[mood=#pick_mood#]暂且挪开其余杂念，眼下只需盯紧「#focus_text#」。",
+  "[mood=#pick_mood#]正顺着线索推进「#focus_text#」，保持步调一致。",
+]
+
+entry_tool_activity = [
+  "[mood=#pick_mood#]档案日志又翻开新页：正在完成「#tool_summary#」。#act_emote#",
+  "[mood=#pick_mood#]工具轨迹记录完毕——当前经手项为「#tool_summary#」。",
+  "[mood=#pick_mood#]顺手核查「#tool_summary#」，看看能榨出多少有效情报。",
+  "[mood=#pick_mood#]每轮排查的痕迹都逃不过笔记本，「#tool_summary#」已记档。",
+]
+
+entry_quota_refreshed = [
+  "[mood=#pick_mood#]五小时补给箱已重新满装至 #quota_num##weekly_clause#，随手顺便帮你校紧了左下角这枚黄铜仪表的指针。#act_emote#",
+  "[mood=#pick_mood#]新一轮五小时配额就绪（#quota_num#）。白银枪弹药充盈，随时可以开新一宗委托。",
+  "[mood=#pick_mood#]配额窗口恢复至 #quota_num##weekly_clause#——顺手掸去 HUD 边角上的浮灰，状态良好。",
+  "[mood=#pick_mood#]五小时限制已刷新归位（#quota_num#），仪表的铜针指回满格。",
+]
+
+# --- HUD Hidden Report ---
+entry_hud_hidden_stop = [
+  "[mood=#pick_mood#]案卷收尾报告：#model_label# 上下文占用 #ctx_num#（复用 #cache_num#），#quota_clause#。#act_emote#",
+  "[mood=#pick_mood#]既已收起面板，由我口头简报吧——目前 #ctx_k# 卷宗在手，#quota_clause##weekly_clause#。",
+  "[mood=#pick_mood#]简明结案口述：记忆 #ctx_num#，#quota_clause#；现场尚在掌控之中。",
+]
+
+entry_hud_hidden_click = [
+  "[mood=#pick_mood#]面板收起时顺便报告现状：#model_label# 上下文 #ctx_k#（#ctx_num#），#quota_clause##reset_clause#。#act_emote#",
+  "[mood=#pick_mood#]要调阅数字吗？目前 #ctx_num# 上下文占用、#cache_num# 缓存命中，#quota_clause#。",
+  "[mood=#pick_mood#]暗箱里的读数倒也清白：卷宗 #ctx_k#，#quota_clause##weekly_clause#。",
+]
+
+# --- User Direct Interactions ---
+entry_user_click = [
+  "[mood=#pick_mood#]#click_line_${mood}# #act_emote#",
+  "切入正题吧，在你死无对证之前。#act_emote#",
+  "有新的委托线索，还是只想确认我没在窗沿上打盹？#act_emote#",
+]
+click_line_cool = [
+  "找我有事？直说重点即可，时间不等人。",
+  "状态稳定。随时可以展开新一轮推理排查。",
+  "左轮在腰侧、案卷在手边——有什么需要我盯防的？",
+]
+click_line_sharp = [
+  "别用鼠标无意义地戳一个独立侦探——除非你想顺便交付一桩悬案。",
+  "我的耐心向来按分秒计价，这次想看哪页档案？",
+  "视线很尖锐啊……可惜我这里既没藏假账也没藏退路。",
+]
+click_line_poised = [
+  "这会儿倒是难得的清闲，要陪我斟一杯吗？",
+  "右键托盘能随时切回别的搭档，不过破案这种脏活还是交给我更稳妥。",
+  "礼帽上的紫羽可比桌面挂件值钱得多，小心碰歪了。",
+]
+click_line_keen = [
+  "正留神看着终端那边的动静，目前风平浪静。",
+  "如果发现 Antigravity 停顿太久，我第一时间会提醒你的。",
+  "记笔记的钢笔尖还热着，随时下达指示吧。",
+]
+
+entry_user_click_jitome = [
+  "[mood=#pick_mood#]盯够了没有——旁边的黄铜仪表读数清清楚楚（#ctx_num# / #quota_num#），写你的代码去。#act_emote#",
+  "[mood=#pick_mood#]拿这种闲工夫戳侦探，不如回头多核两行边界校验。",
+  "[mood=#pick_mood#]……看来你的委托并不算急切嘛。既如此，容我顺便把帽檐压低半寸。",
+]
+
+entry_headpat_composed = [
+  "别乱碰礼帽和发丝……纵卷弄散了整理起来比复原案发现场还麻烦。",
+  "……连摸 #pat_combo# 下可不在侦探委托合同的条款里，收敛些分寸。",
+  "银发又不是装饰用的猫耳。把手收回去，认真盯着手头的线索。",
+  "（偏头护住维多利亚礼帽）虽说治安总局时期也常有人自作主张，但还是保持礼貌距离比较好。",
+]
+
+entry_headpat_calm_soft = [
+  "……算了。连顺这么多下帽檐也快歪了，仅此一回，别打扰我整理案卷。",
+  "好吧……看来这桩代码案着实耗了你不少心力。稍微歇十秒钟，然后继续推进。",
+  "（眼底闪过一丝极淡的笑意，任由指尖停了半秒）真拿这位搭档没办法……帽子别给我摁塌就行。",
+  "既然摸都摸够第 #pat_combo# 次了——现在总该静下心来查下一行逻辑了吧？",
+]
+
+entry_user_drag = [
+  "喂，稳着点提我的披肩后领——我的礼帽差点被风掀掉！",
+  "换个视野高点也好……只是麻烦别在半空晃来晃去，枪套会硌到衣摆。",
+  "既然要转移阵地，直接选定你想让我监视的窗沿就行，不必提着晃荡。",
+  "冷静点，虽然我现在挂在你的光标底下，可手依然按在礼帽边缘呢。",
+]
+
+entry_tail_poke = [
+  "披风背面是蝶翼内衬，可不是给你扯着玩的东西。",
+  "别拽披肩下摆。要确认我有没有摸鱼，看我的怀表指针就够了。",
+  "轻手轻脚些——再拽歪了肩上的紫羽饰物，我可是要记在账上的。",
+]
+
+entry_window_shake = [
+  "停手！剧烈摇晃桌面不仅制造无用噪音，还会把窗沿上的侦探晃晕！",
+  "这种震动幅度算恶意干扰调查吧……先把窗口固定在原位再说话。",
+  "喂——怀表和白银枪都跟着打滑了，再晃我就自己跳回桌面角落坐着。",
+]
+
+entry_perch_land = [
+  "高处视野确实不错，整片工作区的一举一动都在眼皮底下了。#act_emote#",
+  "在这枚窗口顶沿站稳了；这个角度刚好俯瞰整串指令堆栈。",
+  "姑且坐在这条窗沿边缘监视战局——只要你不突然把窗口最小化。",
+  "落脚点选得不错，很适合端着红酒慢慢看你在下方重构逻辑。",
+]
+
+entry_window_drop = [
+  "窗沿突然抽空——连一句提前告警都没给吗！好险稳住了帽檐与着陆点……",
+  "真有一手……直接关掉我的立足点，亏我平时还帮着盯住错误链。",
+  "幸亏披风兜了一把下落气流……下次散场前好歹提前打个招呼。",
+]
+
+entry_sleep = [
+  "既然暂且没有新委派，我先压低礼帽靠墙小憩片刻。真遇到棘手报错再唤醒我。",
+  "夜色和迷雾正好，容这位侦探闭合眼帘片刻——怀表会在需要时叫醒我。",
+  "先进入低功耗待命状态。案卷压在手肘底下，放心，线索丢不了。",
+]
+
+entry_wake = [
+  "嗯……（抬起帽檐，天蓝眼眸中的红瞳迅速恢复焦距）迷雾未散，看来新委托到了？",
+  "小憩结束，思路清明得很。把最新的现场进展摆到桌面上吧。",
+  "我醒了。刚才漏掉的日志轨迹，我会顺着上下文重新接上。",
+]
+
+entry_late_night = [
+  "已经到 #time_adverb# 了……白银之城这个点还亮着的，不是加班侦探就是准备作案的嫌犯。",
+  "深夜的逻辑往往容易发散滑坡。如果连看三遍报错还没头绪，先睡一觉再重审。",
+  "连路灯煤气都换了两班，你也该控制住咖啡因之外的熬夜消耗了。",
+]
+
+entry_idle_perched = [
+  "[mood=#pick_mood#]从窗口上沿往下俯瞰，代码就像迷雾街区的砖缝，错漏一行整片街区都会倾斜。#act_emote#",
+  "[mood=#pick_mood#]稍微把右腿搭上左腿换个姿势……这个高处观景位倒也算清净自在。",
+  "[mood=#pick_mood#]（轻摇怀表等待新风向）在白银之城学到的第一条经验：沉默往往比慌张藏着更多真相。",
+]
+
+entry_idle = [
+  "[mood=#pick_mood#]暂时没什么风吹草动。趁这空档把白银枪与案卷边角再整饬一遍。#act_emote#",
+  "[mood=#pick_mood#]安静得让人略微起疑——不过无事发生本身也算是好消息吧。",
+  "[mood=#pick_mood#]托盘风平浪静。需要我盯着某份特定委托的话，拖到那个窗口上边即可。",
+]
+
+# --- Settings & Controls CFG — 雾宁 ---
+entry_stay_put_on = [
+  "[mood=#pick_mood#]#stay_on_${mood}# #act_emote#",
+  "了解，在此钉死观察哨位——不会擅自离开你的视野范围。",
+  "既要精准盯着进度，那我就留在眼下这块站位不乱动了。",
+  "原地驻守确认。喝茶与推演照常，绝不走远。",
+]
+stay_on_cool = ["保持定点监视模式，视野锁定在当前片区。"]
+stay_on_sharp = ["既然嫌乌鸦绕圈晃眼，那就把坐标钉在这儿省得你找人。"]
+stay_on_poised = ["在此落座也清净，刚好省下穿行白银城区的脚程。"]
+stay_on_keen = ["驻守指令收到——寸步不离这片线索区。"]
+
+entry_stay_put_off = [
+  "[mood=#pick_mood#]#stay_off_${mood}# #act_emote#",
+  "封锁解除。容这位侦探在空闲时段自由勘察一番周边窗格。",
+  "行吧，准许自由巡查了——别指望我每次都蹲在同一个角落。",
+  "怀表指针走活，我继续巡视白银之城的各个窗口高点去了。",
+]
+stay_off_cool = ["恢复自由行动模式；必要时依旧会落回窗沿盯梢。"]
+stay_off_sharp = ["限制解除——有案子时自然会回到主现场。"]
+stay_off_poised = ["总算不必守在一个钉眼上了，稍微走动走动倒也不赖。"]
+stay_off_keen = ["巡逻半径放大，开始收集桌面四周的活动痕迹。"]
+
+entry_focus_agy_ok = [
+  "[mood=#pick_mood#]#focus_ok_${mood}# #act_emote#",
+  "现场已为你推回前台——切入正题吧，别让证人凉在那里。",
+  "目标锁定，Antigravity 主窗口已经拉至眼前。",
+  "已唤醒主案情面板。该查的线索都在里头了。",
+]
+focus_ok_cool = ["Antigravity 窗口置前完毕，请继续处置。"]
+focus_ok_sharp = ["把人给你提溜回正前方了——别告诉我刚才找不到按钮。"]
+focus_ok_poised = ["请便，主现场的灯已经重新打亮。"]
+focus_ok_keen = ["前台焦点已重连至 Antigravity 档案区。"]
+
+entry_focus_agy_missing = [
+  "[mood=#pick_mood#]桌面视野内没有捕获到 Antigravity 的活动踪迹……你是把现场提前清场了吗？#act_emote#",
+  "不见目标窗口。若不是它根本没启动，便是藏在某个我够不着的死角里。",
+  "排查无果——目前并没有正在运行的 Antigravity 进程窗口。",
+  "想直切回去也得先立个靶子。桌面眼下找不到可唤起的 Antigravity 窗口。",
+]
+
+entry_always_on_top_on = [
+  "[mood=#pick_mood#]已恢复全局最前层警戒，在自由桌面状态下保证不会脱离视线。#act_emote#",
+  "始终置顶开启——放心，哪怕卷宗堆满屏幕，侦探也不会被压到纸堆底下。",
+  "前排视野重获锁定；当然，停靠某扇窗口时仍会自觉服从那扇窗的层级纪律。",
+]
+
+entry_always_on_top_off = [
+  "[mood=#pick_mood#]取消强制最前层也好。免得我遮住哪行关键供词，反倒耽误你的推导。#act_emote#",
+  "层级限制已放宽；只在被你停靠在某扇窗口上沿时，随那扇窗一同浮现。",
+  "明白了，不再强行霸占前台视野。需要取证时我自会留神。",
+]
+
+entry_perch_on = [
+  "[mood=#pick_mood#]窗口高点停靠已就绪。把我移到哪份委托窗口顶沿，我便站上哪处放哨。#act_emote#",
+  "允许窗沿停靠——高处不胜寒，但观察代码现场倒确实一流。",
+  "磁吸立足点开启。选一扇足够宽敞的标题栏让我翘腿旁观吧。",
+]
+
+entry_perch_off = [
+  "[mood=#pick_mood#]已取消窗沿停靠功能，接下来我就安分留在地面视野边缘待命。#act_emote#",
+  "收起高空作业习惯。老老实实守在底层桌面也算清静。",
+  "停靠吸附关闭——不会再擅自爬上你正在查看的窗口边缘了。",
+]
+
+entry_follow_active_on = [
+  "[mood=#pick_mood#]开启跟窗模式：你在哪扇窗口展开调查，我的视线与立足点便自动切往哪扇。#act_emote#",
+  "活跃窗口追踪启动——只要焦点切走，下一刻我就会在那边标题栏现身。",
+  "动向追踪激活。你负责冲锋，我负责在活跃窗口顶沿盯住后方破绽。",
+]
+
+entry_follow_active_off = [
+  "[mood=#pick_mood#]保持固定停靠位。尽管切去查别的卷宗吧，原位由我看守。#act_emote#",
+  "固定窗口监看生效，我不会随着你频繁切换窗口而跟着乱跑。",
+  "行，就镇守这一处现场不动，等你查清外部资料再回来汇合。",
+]
+
+entry_dialogue_reloaded = [
+  "[mood=#pick_mood#]情报简报与发言档案已重新核验完毕，所有口径同步至最新版本。#act_emote#",
+  "新修订的调查手记已归档生效——让我看看写手们这回又给我添了什么台词。",
+  "热重载成功。旧档案封存，现在按最新话术继续协同。",
+]

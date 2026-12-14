@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  build-and-test:
+    name: Build, Test & Validate Packs (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run test suite
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Verify Windows GUI subsystem (PE_SUBSYSTEM=2)
+        shell: pwsh
+        run: |
+          $bytes = [System.IO.File]::ReadAllBytes("target/release/gemini-chan.exe")
+          $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
+          $subsystem = [System.BitConverter]::ToUInt16($bytes, $peOffset + 4 + 20 + 68)
+          Write-Host "PE_SUBSYSTEM=$subsystem"
+          if ($subsystem -ne 2) {
+            throw "Expected PE_SUBSYSTEM=2 (Windows GUI), got $subsystem"
+          }
+
+      - name: Validate bundled character packs
+        shell: pwsh
+        run: |
+          .\target\release\gemini-chan.exe validate-pack assets\packs\gemini-chibi.zip | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "gemini-chibi.zip validation failed ($LASTEXITCODE)" }
+          .\target\release\gemini-chan.exe validate-pack assets\packs\wuning-silver-palace.zip | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "wuning-silver-palace.zip validation failed ($LASTEXITCODE)" }

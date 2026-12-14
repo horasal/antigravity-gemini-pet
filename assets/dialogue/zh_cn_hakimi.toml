@@ -1,0 +1,1754 @@
+# 哈基米 (gemini-chan) 多层递归确定性吐槽词库 (4人格分支 + 全实时事件CFG + 热重载)
+
+# ==============================================================================
+# Stage 2: Specificity Matching Rules
+# ==============================================================================
+
+[[rules]]
+id = "session_start"
+topic = "greeting"
+priority = 10
+urgency = 5
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_session_start"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+]
+
+[[rules]]
+id = "error_streak_rust"
+topic = "error_streak"
+priority = 18
+urgency = 10
+cooldown_secs = 14.0
+weight = 1.5
+entry = "entry_error_streak_rust"
+expression = "aggrieved"
+predicates = [
+  { key = "event_kind", op = "eq", value = "PostToolUse" },
+  { key = "has_error", op = "eq", value = "true" },
+  { key = "lang_stack", op = "eq", value = "rust" },
+  { key = "error_streak", op = "gte", value = 3 },
+]
+
+[[rules]]
+id = "error_streak_general"
+topic = "error_streak"
+priority = 14
+urgency = 9
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_error_streak"
+expression = "aggrieved"
+predicates = [
+  { key = "event_kind", op = "eq", value = "PostToolUse" },
+  { key = "has_error", op = "eq", value = "true" },
+  { key = "error_streak", op = "gte", value = 3 },
+]
+
+[[rules]]
+id = "tool_error_single"
+topic = "tool_error"
+priority = 8
+urgency = 6
+cooldown_secs = 8.0
+weight = 1.0
+entry = "entry_tool_error"
+expression = "surprised"
+predicates = [
+  { key = "event_kind", op = "eq", value = "PostToolUse" },
+  { key = "has_error", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "working_high_ctx"
+topic = "working"
+priority = 9
+urgency = 2
+cooldown_secs = 22.0
+weight = 1.2
+entry = "entry_working_high_ctx"
+expression = "jitome"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "ctx_pct", op = "gte", value = 72.0 },
+]
+
+[[rules]]
+id = "working_low_quota"
+topic = "working"
+priority = 9
+urgency = 2
+cooldown_secs = 22.0
+weight = 1.1
+entry = "entry_working_low_quota"
+expression = "pout"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "quota_pct", op = "lte", value = 25.0 },
+]
+
+[[rules]]
+id = "working_late_night"
+topic = "working"
+priority = 8
+urgency = 1
+cooldown_secs = 28.0
+weight = 1.0
+entry = "entry_working"
+expression = "drowsy"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "is_late_night", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "working_rust"
+topic = "working"
+priority = 7
+urgency = 1
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_working"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "lang_stack", op = "eq", value = "rust" },
+]
+
+[[rules]]
+id = "working_ts"
+topic = "working"
+priority = 7
+urgency = 1
+cooldown_secs = 14.0
+weight = 1.1
+entry = "entry_working"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "lang_stack", op = "eq", value = "typescript" },
+]
+
+[[rules]]
+id = "working_python"
+topic = "working"
+priority = 7
+urgency = 1
+cooldown_secs = 14.0
+weight = 1.1
+entry = "entry_working"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "lang_stack", op = "eq", value = "python" },
+]
+
+[[rules]]
+id = "working_general"
+topic = "working"
+priority = 4
+urgency = 0
+cooldown_secs = 14.0
+weight = 1.0
+entry = "entry_working"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+]
+
+[[rules]]
+id = "stop_high_ctx"
+topic = "ctx_alert"
+priority = 12
+urgency = 6
+cooldown_secs = 90.0
+weight = 1.2
+entry = "entry_high_ctx"
+expression = "jitome"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "ctx_pct", op = "gte", value = 75.0 },
+]
+
+[[rules]]
+id = "stop_low_quota"
+topic = "quota_alert"
+priority = 14
+urgency = 7
+cooldown_secs = 180.0
+weight = 1.2
+entry = "entry_low_quota"
+expression = "aggrieved"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "quota_pct", op = "lte", value = 20.0 },
+]
+
+[[rules]]
+id = "stop_high_cache"
+topic = "cache_praise"
+priority = 9
+urgency = 2
+cooldown_secs = 60.0
+weight = 1.1
+entry = "entry_high_cache"
+expression = "smug"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "cache_hit_pct", op = "gte", value = 60.0 },
+]
+
+[[rules]]
+id = "stop_success"
+topic = "done"
+priority = 5
+urgency = 2
+cooldown_secs = 10.0
+weight = 1.0
+entry = "entry_stop_done"
+expression = "wink_laugh"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+]
+
+# Equal-score HUD-hidden telemetry broadcast (score = 3*10 - 15 + 2 = 17, same as stop_success)
+[[rules]]
+id = "stop_hud_hidden_report"
+topic = "done"
+priority = -15
+urgency = 2
+cooldown_secs = 10.0
+weight = 1.0
+entry = "entry_hud_hidden_stop"
+expression = "smile"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "hud_hidden", op = "eq", value = "true" },
+  { key = "has_telemetry", op = "eq", value = "true" },
+]
+
+# --- Live Transcript Stream & 5h Refresh Easter Egg Events ---
+
+[[rules]]
+id = "session_switched"
+topic = "live_session"
+priority = 10
+urgency = 4
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_session_switched"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionSwitched" },
+]
+
+[[rules]]
+id = "waiting_user_input"
+topic = "live_attention"
+priority = 16
+urgency = 8
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_waiting_user_input"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "WaitingUserInput" },
+]
+
+[[rules]]
+id = "step_error"
+topic = "live_error"
+priority = 12
+urgency = 6
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_step_error"
+expression = "jitome"
+predicates = [
+  { key = "event_kind", op = "eq", value = "StepError" },
+]
+
+[[rules]]
+id = "plan_to_exec"
+topic = "live_plan"
+priority = 10
+urgency = 4
+cooldown_secs = 8.0
+weight = 1.0
+entry = "entry_plan_to_exec"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "PlanToExec" },
+]
+
+[[rules]]
+id = "plan_to_review"
+topic = "live_plan"
+priority = 10
+urgency = 4
+cooldown_secs = 8.0
+weight = 1.0
+entry = "entry_plan_to_review"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "eq", value = "PlanToReview" },
+]
+
+[[rules]]
+id = "step_progress"
+topic = "live_progress"
+priority = 8
+urgency = 2
+cooldown_secs = 10.0
+weight = 1.0
+entry = "entry_step_progress"
+expression = "smile"
+predicates = [
+  { key = "event_kind", op = "eq", value = "StepProgress" },
+]
+
+[[rules]]
+id = "focus_updated"
+topic = "live_focus"
+priority = 6
+urgency = 1
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_focus_updated"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "eq", value = "FocusUpdated" },
+]
+
+[[rules]]
+id = "tool_activity"
+topic = "live_tool"
+priority = 6
+urgency = 1
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_tool_activity"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ToolActivity" },
+]
+
+[[rules]]
+id = "quota_refreshed"
+topic = "easter_egg"
+priority = 16
+urgency = 7
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_quota_refreshed"
+expression = "smug"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "QuotaRefreshed" },
+]
+
+# --- Direct User Interactions ---
+
+[[rules]]
+id = "headpat_combo_high"
+topic = "headpat"
+priority = 16
+urgency = 8
+cooldown_secs = 0.0
+weight = 1.4
+entry = "entry_headpat_purr"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserHeadpat" },
+  { key = "headpat_combo", op = "gte", value = 3 },
+]
+
+[[rules]]
+id = "headpat_normal"
+topic = "headpat"
+priority = 10
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_headpat_shy"
+expression = "shy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserHeadpat" },
+]
+
+[[rules]]
+id = "perch_land"
+topic = "perch"
+priority = 12
+urgency = 5
+cooldown_secs = 4.0
+weight = 1.0
+entry = "entry_perch_land"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PerchLand" },
+]
+
+[[rules]]
+id = "window_drop"
+topic = "window_drop"
+priority = 18
+urgency = 9
+cooldown_secs = 2.0
+weight = 1.0
+entry = "entry_window_drop"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "WindowDrop" },
+]
+
+[[rules]]
+id = "agy_turn_done"
+topic = "done"
+priority = 8
+urgency = 4
+cooldown_secs = 6.0
+weight = 1.1
+entry = "entry_agy_turn_done"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "AgyTurnDone" },
+]
+
+[[rules]]
+id = "user_drag"
+topic = "drag"
+priority = 14
+urgency = 7
+cooldown_secs = 3.0
+weight = 1.0
+entry = "entry_user_drag"
+expression = "pout"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserDrag" },
+]
+
+[[rules]]
+id = "tail_poke"
+topic = "tail_poke"
+priority = 15
+urgency = 8
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_tail_poke"
+expression = "pout"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "TailPoke" },
+]
+
+[[rules]]
+id = "window_shake"
+topic = "window_shake"
+priority = 16
+urgency = 9
+cooldown_secs = 3.0
+weight = 1.0
+entry = "entry_window_shake"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "WindowShake" },
+]
+
+[[rules]]
+id = "late_night_idle"
+topic = "late_night"
+priority = 11
+urgency = 4
+cooldown_secs = 180.0
+weight = 1.2
+entry = "entry_late_night"
+expression = "drowsy"
+predicates = [
+  { key = "event_kind", op = "eq", value = "IdleTick" },
+  { key = "is_late_night", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "sleep_enter"
+topic = "sleep"
+priority = 10
+urgency = 3
+cooldown_secs = 10.0
+weight = 1.0
+entry = "entry_sleep"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "Sleep" },
+]
+
+[[rules]]
+id = "wake_up"
+topic = "wake"
+priority = 10
+urgency = 3
+cooldown_secs = 6.0
+weight = 1.0
+entry = "entry_wake"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "Wake" },
+]
+
+[[rules]]
+id = "user_click"
+topic = "click"
+priority = 8
+urgency = 4
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_user_click"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserClick" },
+]
+
+# Equal-score jitome click flavor when HUD is visible (score = 2*10 - 2 + 4 = 22)
+[[rules]]
+id = "user_click_jitome"
+topic = "click"
+priority = -2
+urgency = 4
+cooldown_secs = 0.0
+weight = 0.55
+entry = "entry_user_click_jitome"
+expression = "jitome"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserClick" },
+  { key = "hud_hidden", op = "eq", value = "false" },
+]
+
+# Equal-score HUD-hidden telemetry broadcast (score = 3*10 - 12 + 4 = 22, same as user_click)
+[[rules]]
+id = "click_hud_hidden_report"
+topic = "click"
+priority = -12
+urgency = 4
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_hud_hidden_click"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserClick" },
+  { key = "hud_hidden", op = "eq", value = "true" },
+  { key = "has_telemetry", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "idle_perched"
+topic = "idle"
+priority = 4
+urgency = 0
+cooldown_secs = 28.0
+weight = 1.1
+entry = "entry_idle_perched"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "IdleTick" },
+  { key = "is_perched", op = "eq", value = "true" },
+]
+
+[[rules]]
+id = "idle_quip"
+topic = "idle"
+priority = 2
+urgency = 0
+cooldown_secs = 28.0
+weight = 1.0
+entry = "entry_idle"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "IdleTick" },
+]
+
+# --- Settings & Controls Feedback (Instant CFG) ---
+
+[[rules]]
+id = "stay_put_on"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_stay_put_on"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "StayPutOn" },
+]
+
+[[rules]]
+id = "stay_put_off"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_stay_put_off"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "StayPutOff" },
+]
+
+[[rules]]
+id = "focus_agy_ok"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_focus_agy_ok"
+expression = "starry"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "FocusAgyOk" },
+]
+
+[[rules]]
+id = "focus_agy_missing"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_focus_agy_missing"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "FocusAgyMissing" },
+]
+
+[[rules]]
+id = "always_on_top_on"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_always_on_top_on"
+expression = "smug"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "AlwaysOnTopOn" },
+]
+
+[[rules]]
+id = "always_on_top_off"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_always_on_top_off"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "AlwaysOnTopOff" },
+]
+
+[[rules]]
+id = "perch_on"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_perch_on"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PerchOn" },
+]
+
+[[rules]]
+id = "perch_off"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_perch_off"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PerchOff" },
+]
+
+[[rules]]
+id = "follow_active_on"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_follow_active_on"
+expression = "starry"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "FollowActiveOn" },
+]
+
+[[rules]]
+id = "follow_active_off"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_follow_active_off"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "FollowActiveOff" },
+]
+
+[[rules]]
+id = "dialogue_reloaded"
+topic = "settings"
+priority = 12
+urgency = 6
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_dialogue_reloaded"
+expression = "starry"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "DialogueReloaded" },
+]
+
+# ==============================================================================
+# Stage 3: Multi-Layer Scoped 4-Personality Recursive CFG Grammar
+# ==============================================================================
+
+[grammar]
+pick_mood = [
+  { text = "tsun", weight = 1.0 },
+  { text = "playful", weight = 1.2 },
+  { text = "cat", weight = 1.2 },
+  { text = "jitome", weight = 0.9 },
+]
+
+sfx_nya = [
+  { text = "喵~", weight = 1.1, tags = ["sfx:nya"] },
+  { text = "nya~", weight = 0.7, tags = ["sfx:nya"] },
+  { text = "呼噜……", weight = 0.7, tags = ["sfx:purr"] },
+  { text = "咪啪~", weight = 0.6, tags = ["sfx:nya"] },
+  { text = "喵呜~", weight = 0.8, tags = ["sfx:nya"] },
+  { text = "", weight = 0.9 },
+]
+
+not_doubao = [
+  { text = "（不准叫我大豆包！）", weight = 1.0, tags = ["lex:doubao"] },
+  { text = "（才不是什么大豆包喵！）", weight = 0.8, tags = ["lex:doubao", "sfx:nya"] },
+  { text = "（我是高贵的异瞳星光猫娘！）", weight = 0.8, tags = ["lex:doubao"] },
+  { text = "（紫蓝星光涂装跟某包完全不一样好吧……）", weight = 0.7, tags = ["lex:doubao"] },
+  { text = "", weight = 2.4 },
+]
+
+tail_emote = [
+  { text = "（尾巴轻轻一甩）", weight = 1.0, tags = ["act:tail"] },
+  { text = "（猫耳雷达微转）", weight = 1.0, tags = ["act:ear"] },
+  { text = "（头顶呆毛翘起）", weight = 0.9, tags = ["act:ahoge"] },
+  { text = "（异瞳微光闪烁）", weight = 0.8, tags = ["act:eye"] },
+  { text = "（脚尖晃了半圈）", weight = 0.8, tags = ["act:foot"] },
+  { text = "", weight = 1.5 },
+]
+
+# --- Session Start ---
+entry_session_start = [
+  "[mood=#pick_mood#]#time_adverb#，#opener_start_${mood}#！#project_clause##start_body_${mood}# #not_doubao#",
+  "[mood=#pick_mood#]#opener_start_${mood}#，#project_clause#今天也要一起折腾 #lang_label# 吗？#start_follow_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]#start_greeting_sub# #project_clause##start_body_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]#start_greeting_sub# #start_follow_${mood}# #sfx_nya#",
+]
+start_greeting_sub = [
+  "叮咚~ 桌面角落亮起了一颗蓝紫色小星星！",
+  "#time_adverb#上线啦，哈基米把猫耳雷达擦得亮晶晶的~",
+  "从星海跃迁回你的屏幕边边啦，",
+  "星光信道校对完毕！今日份写码护航小队出动~",
+  "伸着懒腰从托盘角落钻出来报道啦，",
+]
+opener_start_tsun = [
+  "哼，总算想起叫哈基米干活了",
+  "别以为我一直在角落等你哦",
+  "先说好，这次不许乱删依赖还让我背锅",
+  "才不是特意为你清扫工作区的呢",
+  "看在你准时开工的份上勉强露个面吧",
+]
+opener_start_playful = [
+  "哈基米星光充能 100% 闪亮登场",
+  "哈基米特级监工正式报道",
+  "蓝紫小行星已进入你的桌面轨道",
+  "四角星发出耀眼的光芒——开工大吉",
+  "今日限定好运 buff 已直接贴在你的光标上",
+]
+opener_start_cat = [
+  "猫耳朵唰地竖起来了",
+  "甩甩蓬松尾巴打个招呼",
+  "刚在任务栏晒完虚拟太阳",
+  "用肉垫踩踩键盘确认手感",
+  "发出呼噜呼噜的开机问候声",
+]
+opener_start_jitome = [
+  "半睁着死鱼眼过来报道啦",
+  "让我瞧瞧今天又准备重构哪一坨代码……",
+  "已经做好看你连踩三个低级拼写错误的心理准备了",
+  "咳，这版改动要是敢漏单测我可是会嫌弃的哦",
+]
+start_body_tsun = [
+  "写崩了我可不会帮你扛报错。",
+  "先让我蹲在旁边考察一下这轮架构。",
+  "真拿你没办法，这轮代码就勉为其难替你守着吧。",
+  "丑话说前头，红字满屏的时候不准迁怒桌宠！",
+]
+start_body_playful = [
+  "快把棘手任务交给哈基米和 Antigravity 吧！",
+  "今天也稳稳陪着你一行行敲代码喵~",
+  "配额和上下文我都帮你好好看着呢！",
+  "准备了放大镜、全息本本和小扳手随时待命哦~",
+]
+start_body_cat = [
+  "看到报错红字的话本喵就先一爪子拍过去。",
+  "顺便替你把关 5 小时配额别一不小心烧光啦。",
+  "摸摸我的头说不定灵感就会自己掉下来哦~",
+  "哪个窗口宽敞舒服本喵就先占领哪里！",
+]
+start_body_jitome = [
+  "希望这回别写到一半又突然推翻重写。",
+  "我的小扳手和放大镜已经就位，专门抓隐蔽坑。",
+  "上下文要是飙太高记得自己开新轮，别指望我替你背记忆。",
+]
+start_follow_tsun = [
+  "先把目标讲清楚再下手。",
+  "这次测试一定要一次绿。",
+  "别写完忘了跑构建检查啊。",
+]
+start_follow_playful = [
+  "全速推进的节奏已经准备好了！",
+  "今天也朝着零警告零 Bug 冲刺~",
+  "咱们先把最硬的那块骨头啃掉吧！",
+]
+start_follow_cat = [
+  "爪爪已经热身完毕啦。",
+  "要是在窗口顶上打盹记得轻点叫醒我。",
+  "有合适的高地窗口就拖我上去巡逻嘛~",
+]
+start_follow_jitome = [
+  "我就用这双死鱼眼静静看你发挥咯。",
+  "要是能一发编译通过，我倒是能勉强鼓个掌。",
+]
+
+# --- Working (12 structural templates x 4 moods x contextual focus = ultra high variety) ---
+entry_working = [
+  "[mood=#pick_mood#]#work_vibe_${mood}#，#work_verb_${mood}# #file_mention# #cmd_short#！#tail_emote#",
+  "[mood=#pick_mood#]#work_clause_${mood}# #work_focus_${lang}# #sfx_nya#",
+  "[mood=#pick_mood#]收到指令~ #work_action_${mood}# #work_focus_${lang}# #tail_emote#",
+  "[mood=#pick_mood#]#work_lead_obj_${mood}# #file_mention#——#work_cheer_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]#time_adverb##work_vibe_${mood}#，正在把 #cmd_short# 跑过一遍……#work_end_${mood}#",
+  "[mood=#pick_mood#]#work_note_pad_${mood}#，#work_focus_${lang}# #not_doubao#",
+  "[mood=#pick_mood#]#work_peek_glass_${mood}# #file_mention# 的细节！#work_end_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]当前走 #model_label# 节奏~ #work_clause_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]#work_verb_${mood}# #cmd_short#！#work_cheer_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]#project_clause##work_vibe_${mood}#，#work_action_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]小星星旋转计数中——#work_lead_obj_${mood}# #file_mention#！#work_end_${mood}#",
+  "[mood=#pick_mood#]#work_note_pad_${mood}#，顺便核对这轮 #lang_label# 逻辑~ #sfx_nya#",
+]
+
+entry_working_high_ctx = [
+  "[mood=jitome]#ctx_k# 上下文塞得满满当当（#ctx_num#）……#work_peek_glass_jitome# #work_high_ctx_tip# #tail_emote#",
+  "[mood=jitome]CTX 已经 #ctx_num# 了还在跑 #cmd_short# 呢，#work_high_ctx_tip# #not_doubao#",
+  "[mood=tsun]喂，记忆槽都要飙到 #ctx_num# 啦！#work_high_ctx_tip# #sfx_nya#",
+]
+work_high_ctx_tip = [
+  "跑完这一小段差不多该整理摘要咯。",
+  "仔细确认缓存别一下滑坡了。",
+  "小脑袋都要塞成星际百科全书了呀……",
+  "我把耳朵贴近输出口帮忙过滤重点中。",
+]
+
+entry_working_low_quota = [
+  "[mood=pout]5h 配额只有 #quota_num# 啦，跑 #cmd_short# 可要 #work_low_quota_body#~ #sfx_nya#",
+  "[mood=jitome]掐着仅剩 #quota_num# 的配额运行 #cmd_short#，本喵必须拿着放大镜盯紧每行输出！#tail_emote#",
+]
+work_low_quota_body = [
+  "每一步都精打细算",
+  "祈祷一发变绿别浪费宝贵次数",
+  "省着点花在刀刃上哦",
+]
+
+work_vibe_tsun = [
+  "哼，这步算你安排得还算明白",
+  "手指敲稳一点别分神呀",
+  "先声明，待会报错可不许叹气",
+  "看你这么认真的份上我就帮衬一下",
+  "好吧，这一小段还算挺关键的",
+  "节奏别太急，一步一个脚印",
+]
+work_vibe_playful = [
+  "哈基米打工模式全开",
+  "星光加速魔法施放中",
+  "四角星充能运算中",
+  "全息光屏啪嗒亮起来啦",
+  "星尘辅助引擎嗡嗡运转中",
+  "好耶！灵感和缓存一起在线中",
+]
+work_vibe_cat = [
+  "猫爪轻快踩上小键盘",
+  "猫耳雷达锁定信号源",
+  "尾巴绷成小天线帮忙收电波",
+  "踮起脚尖凑近输出窗口",
+  "胡须敏感度拉满抓细节",
+  "肉垫按住这页草稿纸不让风吹跑",
+]
+work_vibe_jitome = [
+  "眯起半月眼认真核查",
+  "开启专业审稿死鱼眼模式",
+  "默默记在小本本上等待结果",
+  "不发表意见但每一行都在扫描",
+  "以怀疑一切边界条件的目光看过来",
+  "静静看这一步会不会触发隐藏雷区",
+]
+
+work_verb_tsun = [
+  "认真跟进处理",
+  "仔细过一遍",
+  "亲自督导运行",
+  "严厉审查着",
+  "替你按住节奏检查",
+]
+work_verb_playful = [
+  "全速点亮并推进",
+  "灵巧配合处理",
+  "用星光小笔刷过",
+  "带着好心情护航",
+  "丝滑接管查验",
+]
+work_verb_cat = [
+  "蹲在旁边围观",
+  "拿放大镜嗅探",
+  "甩着尾巴跟跑",
+  "猫步巡检着",
+  "好奇凑近瞅一瞅",
+]
+work_verb_jitome = [
+  "冷眼旁观验证",
+  "逐字验算着",
+  "半闭眼审视",
+  "严谨复查着",
+  "悄悄给这步打分",
+]
+
+work_clause_tsun = [
+  "别只盯着进度条看，自己也顺便复盘思路。",
+  "这一块逻辑挺容易藏边角 bug，小心点。",
+  "跑起来倒挺快，希望测试结果也能这么漂亮。",
+  "我姑且把重点记在星光笔记上了。",
+  "不许在快写完的时候突然临时改需求哦。",
+]
+work_clause_playful = [
+  "把复杂步骤拆成一个个小方块推进最顺手啦~",
+  "我的小星星正绕着修改点转圈圈加油打气！",
+  "上下文管线跑得滑溜溜的，感觉离成功很近啦！",
+  "全息写字板记录中——每一步都要漂漂亮亮过关。",
+  "看这个改动节奏，马上就能听到清脆成功提示音！",
+]
+work_clause_cat = [
+  "蹲在窗边像巡逻领地的三花小猫一样护着代码。",
+  "听到风扇稍微转起来，尾巴也跟着同步晃了两下。",
+  "发现一个小线头！等这轮跑完看看是不是彻底理顺了。",
+  "窗内文字刷刷滚下来好像小瀑布一样好好看。",
+  "要是在这轮一次绿灯，本喵待会儿就不捉弄你鼠标。",
+]
+work_clause_jitome = [
+  "如果这遍依然漏了个分号或边界判断，我一定会露出那种眼神看你。",
+  "虽然表面毫无波动，其实我已经准备好夸奖——前提是一次通过。",
+  "这一段调用链有点弯弯绕绕啊，再仔细瞧瞧返回值吧。",
+  "举起放大镜确认中……暂时没看出明显破绽。",
+]
+
+work_lead_obj_tsun = ["赶紧过一遍", "把关这一处的", "重点拆解下", "仔细核对"]
+work_lead_obj_playful = ["点亮星标关注", "全息笔标注了", "快乐护送这轮的", "闪光聚焦在"]
+work_lead_obj_cat = ["猫爪轻点了", "放大镜对准了", "凑近瞧见了", "守在窗沿看紧"]
+work_lead_obj_jitome = ["审视着这波", "冷静态势扫描", "拿笔勾出", "死死挑剔着"]
+
+work_note_pad_tsun = [
+  "在备忘录里划掉了刚修完的坑",
+  "往平板角落记了条重点备忘",
+  "边拿笔敲桌面边跟进流程",
+]
+work_note_pad_playful = [
+  "呼啦召出迷你全息记事板刷刷划重点",
+  "用星光电子笔顺手把关键变更连成星图",
+  "小平板屏幕上蓝金指示灯一闪一闪记录中",
+]
+work_note_pad_cat = [
+  "用肉垫划拉全息小平板翻页看日志",
+  "差点一笔划在电子板边缘画了个小猫爪",
+  "抱紧迷你代码本跟着光标划来划去",
+]
+work_note_pad_jitome = [
+  "拿电子笔在本子上给这步划了个问号兼备忘",
+  "在平板上冷静记录第 N 轮验证流程",
+  "把可疑变量名记在星光小黑本第一行",
+]
+
+work_peek_glass_tsun = [
+  "举起金框放大镜挑刺",
+  "勉为其难替你放大看看",
+  "别嫌本喵吹毛求疵地查",
+]
+work_peek_glass_playful = [
+  "掏出星光小放大镜一寸寸找亮点",
+  "透过亮晶晶的镜片追踪上下文脉络",
+  "放大镜尾缀晃悠悠配合排查",
+]
+work_peek_glass_cat = [
+  "瞪大一红一金异瞳凑近放大镜片",
+  "把鼻尖几乎贴上镜片抓可疑 Bug",
+  "举着小放大镜像大侦探猫咪一样巡街",
+]
+work_peek_glass_jitome = [
+  "面无表情地把放大镜凑近检查",
+  "半眯着眼从镜片后面扫视",
+  "连着放大三倍看看有没有藏了硬编码",
+]
+
+work_cheer_tsun = [
+  "要是能一把通过勉强算你厉害！",
+  "先说好可别出低级疏漏丢人现眼哦。",
+  "快点出结果让我看看成色如何。",
+]
+work_cheer_playful = [
+  "绿灯必定站在咱们这一边！",
+  "顺顺滑滑推进到验收阶段吧~",
+  "哈基米满怀期待举高星光棒助威！",
+]
+work_cheer_cat = [
+  "尾巴已经在准备转圈庆祝了喵~",
+  "快变绿吧不然肉垫要痒起来拍屏幕了。",
+  "猫耳尖紧张又期待地抖了抖！",
+]
+work_cheer_jitome = [
+  "要是这次真一遍绿了我就收回这双嫌弃眼。",
+  "……行吧，看起来至少比上一版靠谱点。",
+  "暂且先信这一步能安稳跑通咯。",
+]
+
+work_end_tsun = ["别让我等出白胡子哦。", "出了状况立刻自己看第一行报错。"]
+work_end_playful = ["感觉离完成又近了一大步！", "配额效率满满在线中~"]
+work_end_cat = ["耳朵偷偷朝终端那边歪过去啦。", "呼噜呼噜静候捷报~"]
+work_end_jitome = ["希望别跳出红色感叹号吓我一跳。", "……姑且先持续观测着。"]
+
+work_focus_rust = [
+  "借用检查器要是敢亮红灯，本喵就对它哈气！",
+  "所有权和生命周期仔细理一理就能一次过。",
+  "零开销抽象什么的，最配紫发星光猫娘啦！",
+  "Trait 约束严丝合缝合上的时候最解压。",
+  "盯着 Rustc 的严谨报错提示反而很安心呢。",
+  "编译器只要点头放行，线上多半就稳一大半~",
+]
+work_focus_typescript = [
+  "默默祈祷类型推断别绕进无限嵌套里……",
+  "可不许偷偷写 any 糊弄类型检查哦。",
+  "严格模式下把接口对齐才是正经功夫！",
+  "前端状态流转理顺了就不会突然抽风~",
+]
+work_focus_python = [
+  "缩进和导入路径可千万别歪一格哦。",
+  "虚拟环境依赖干净就事半功倍啦~",
+  "跑通脚本记得瞄一眼边缘类型返回值。",
+]
+work_focus_go = [
+  "if err != nil 一格一格判稳了就不慌！",
+  "并发协程和 channel 收尾记得关干净喵~",
+]
+work_focus_unknown = [
+  "把当前模块的每条路径顺畅接起来吧。",
+  "让我凑近看看这次要把哪个细节打磨漂亮~",
+  "四角星指针转动，线索正在一点点汇拢中。",
+  "稳扎稳打确认过每一步比盲目返工快多了！",
+  "看着代码一点点成型莫名很有成就感呢。",
+]
+
+work_action_tsun = [
+  "勉强帮你护航一下下吧。",
+  "跑崩了可别怪我的星光不够亮。",
+  "把这轮改动收拾妥当再得意哦。",
+]
+work_action_playful = [
+  "哈基米正在全力加速推进！",
+  "缓存配合得好就能飞速出结果~",
+  "已经替你架起星光顺风车啦！",
+]
+work_action_cat = [
+  "全神贯注抓 Bug 就像扑移动的逗猫棒！",
+  "耳朵悄悄转向运行日志那头了……",
+  "尾巴卷成一个问号跟着光标摇摆。",
+]
+work_action_jitome = [
+  "姑且拿着小平板给你当一回冷静监工。",
+  "别指望我会盲目捧场，跑绿了才算真本事。",
+  "静静看着指令一条条落定。",
+]
+
+# --- Live Transcript Events (full CFG routing, 0 hardcoded strings) ---
+entry_session_switched = [
+  "[mood=#pick_mood#]#switch_lead_${mood}# #session_title#！#switch_tail_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]叮咚~ #switch_lead_${mood}# #session_title#，#work_cheer_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]工作区镜头一转来到 #session_title#~ #switch_body_${mood}#",
+]
+switch_lead_tsun = ["哼，新开张的舞台换成了", "转战到新目标", "姑且把监控雷达对准了"]
+switch_lead_playful = ["哗啦翻开新篇章", "星光罗盘转向了", "新航线锁定"]
+switch_lead_cat = ["轻巧跳上新窗口标题栏", "猫爪一跃切进", "甩甩尾巴凑近新地盘"]
+switch_lead_jitome = ["又换了一个盘子啊——这回是", "视线从旧记录挪到了", "姑且记住新工作名"]
+switch_body_tsun = ["这次可别半途把上下文炸掉呀。", "先把需求看透了再开敲哦。"]
+switch_body_playful = ["带着满格热情继续陪你一路冲刺~", "左边的状态小窗也同步切过来啦！"]
+switch_body_cat = ["找了个宽敞的新窗口边缘继续蹲守喵。", "新话题的味道也很让人好奇呢~"]
+switch_body_jitome = ["但愿这一轮能干净利落推进到底。", "我已经做好做笔记的准备咯。"]
+switch_tail_tsun = ["我也会按新进度记账的。", "加油呀。"]
+switch_tail_playful = ["今天也要一次过绿！", "星光一直亮着陪你~"]
+switch_tail_cat = ["随时点我都能唤回界面喵。", "爪爪就绪~"]
+switch_tail_jitome = ["不要偷懒啊。", "稳住别浪。"]
+
+entry_waiting_user_input = [
+  "[mood=#pick_mood#]#wait_open_${mood}# #wait_call_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]叮叮——！AGY 停下来在等你确认呢，#wait_call_${mood}# #sfx_nya#",
+]
+wait_open_tsun = ["喂喂别发呆啦！", "耳朵都竖高八度了怎么还不切回去？", "紧急呼叫屏幕前那位！"]
+wait_open_playful = ["四角星叮当闪亮提醒！", "前方出现需要你亲自拍板的分支路口~", "举高小旗子朝你挥手手！"]
+wait_open_cat = ["猫爪拼命扒拉桌面通知你——", "尾巴尖啪啪轻拍屏幕提示音！", "突然停住抬头朝你眨眼看过去~"]
+wait_open_jitome = ["盯着停住不动的对话栏看半天了……", "再不切过去点确认，AGY 都要跟着发呆了。", "……快去回它一句呀。"]
+wait_call_tsun = ["快切回工作窗口看清楚问题！", "别晾着人家太久嘛。"]
+wait_call_playful = ["一点快捷面板里的「唤起AGY」就能直接跳过去哦~", "去选好方案继续飙车啦！"]
+wait_call_cat = ["赶紧伸手拍板再回来摸摸本喵嘛。", "本喵在顶栏上等着看好戏呢~"]
+wait_call_jitome = ["看我眼神示意——切窗口！", "莫辜负我拼命挥爪提醒你。"]
+
+entry_step_error = [
+  "[mood=#pick_mood#]#steperr_open_${mood}#，#err_soft_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]刚才执行好像卡了一小下下，#steperr_open_${mood}#……正在自动顺着线索复查！#sfx_nya#",
+]
+steperr_open_tsun = ["哪路野 Bug 突然窜出来绊脚了", "哼，我就说那里容易闪出红字吧"]
+steperr_open_playful = ["警报小灯闪烁了两下又很快稳住啦", "捕获到一个调皮的步骤异常"]
+steperr_open_cat = ["毛毛微微炸开一半又收了回去", "甩甩胡须盯紧红色轨迹线索"]
+steperr_open_jitome = ["果然跳红了啊……看我的眼神就知道", "先别慌，这种小磕绊对 AGY 算家常便饭"]
+
+entry_plan_to_exec = [
+  "[mood=#pick_mood#]#exec_lead_${mood}#！#exec_body_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]方案终于敲定啦，#exec_body_${mood}# #tail_emote#",
+]
+exec_lead_tsun = ["总算聊完方案动手实操啦", "纸面推演结束，准备动真格了啊"]
+exec_lead_playful = ["绿灯全开——AGY 转入高速执行阶段", "星光蓝图点亮完成，开始动手施工！"]
+exec_lead_cat = ["猫爪咔嗒一声扣响起跑发令枪", "抖抖耳朵准备看好一顿流畅改动"]
+exec_lead_jitome = ["说了半天总算能跑真实代码了……", "方案写得好不好，现在看实际编译说话咯"]
+exec_body_tsun = ["别手抖把无关文件一块改掉哦。", "我可眼睛都不眨地看着呢。"]
+exec_body_playful = ["全速推进到漂亮验收吧~", "拿出全息板帮你一步步对勾！"]
+exec_body_cat = ["四只爪子做好记录准备啦~", "稳稳跟紧绝不掉队。"]
+exec_body_jitome = ["姑且期待这轮能丝滑收工吧。", "别改着改着又多出一串警告呀。"]
+
+entry_plan_to_review = [
+  "[mood=#pick_mood#]#review_lead_${mood}#，#review_body_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]先慢半拍进入复核模式，#review_body_${mood}# #sfx_nya#",
+]
+review_lead_tsun = ["停下来复核一遍总比一路写崩强", "哼，总算想起回头审审计划啦"]
+review_lead_playful = ["AGY 切回方案复核台整理思路啦", "用放大镜再把计划边角打磨一圈~"]
+review_lead_cat = ["跳上控制台仔细核对步骤小纸条", "缩起爪爪静心复盘路线图"]
+review_lead_jitome = ["……先检查清楚方向对不对再接着冲也不迟", "用冷静死鱼眼逐条检阅方案漏洞"]
+review_body_tsun = ["顺便准备同步最新状态啦。", "省得走弯路返工。"]
+review_body_playful = ["琢磨清楚再动手一定会倍儿快！", "本喵也在旁边悄悄对齐认知~"]
+review_body_cat = ["歪着脑袋认真听策略讨论中。", "等敲定了我就继续摇尾巴出发！"]
+review_body_jitome = ["可别漏掉了边界验证这一条。", "审完再上路才像成熟开发者嘛。"]
+
+entry_step_progress = [
+  "[mood=#pick_mood#]#prog_lead_${mood}#（#step_progress#）：#active_step#，#work_cheer_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]在全息板上打好一个对勾~ 进度 #step_progress# 指向 #active_step#！#sfx_nya#",
+]
+prog_lead_tsun = ["哼，还算稳健的推进", "按清单一步步往前挪咯"]
+prog_lead_playful = ["噔噔~ 步步落实中", "任务进度条欢快往前跳了一格"]
+prog_lead_cat = ["爪爪敲敲清单划出当前项", "尾巴跟着步骤条摆到下一个点"]
+prog_lead_jitome = ["记账中——当前这格叫", "姑且确认还在正轨上"]
+
+entry_focus_updated = [
+  "[mood=#pick_mood#]#focus_lead_${mood}#：#focus_text#~ #tail_emote#",
+  "[mood=#pick_mood#]目光落到新焦点上——正在「#focus_text#」呢！#sfx_nya#",
+]
+focus_lead_tsun = ["这一步的重心切到了", "本喵帮你记清当下目标"]
+focus_lead_playful = ["星光探照灯照亮了", "全息备忘录刷新状态"]
+focus_lead_cat = ["猫耳唰地转向那边的", "凑近屏幕边边跟上这步"]
+focus_lead_jitome = ["……现在轮到去啃", "把视线稳稳钉在这处"]
+
+entry_tool_activity = [
+  "[mood=#pick_mood#]#tool_lead_${mood}#「#tool_summary#」~ #work_end_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]手头动作不停，刚切入「#tool_summary#」……#sfx_nya#",
+]
+tool_lead_tsun = ["正在利索地操作着", "先看紧手里的"]
+tool_lead_playful = ["咔哒咔哒推进到", "敏捷切换成"]
+tool_lead_cat = ["蹲在一旁看着进行中的", "顺着工具节奏跟进"]
+tool_lead_jitome = ["默默盯着刚才唤起的", "仔细检查这轮"]
+
+entry_quota_refreshed = [
+  "[mood=smug]锵锵——！捕捉到 5h 配额满血复活，拿起星光小扳手帮你的 HUD 紧两颗快乐螺丝！#quota_clause##weekly_clause# 喵~",
+  "[mood=playful]叮铃铃~！五小时电池充满电啦，本喵立刻扛着金色小扳手来校准仪表盘！目前 #quota_clause#，又可以大展身手咯！",
+  "[mood=jitome]咳……看在你还算勤奋的份上，本喵挥挥小扳手替你把状态环拧亮啦（#quota_clause#）。下次别又瞬间烧空哦！",
+  "[mood=cat]喵呜~ 5h 配额蹭地回满啦！尾巴卷起小扳手把左下 HUD 抛光得闪闪发亮——快看现在有 #quota_clause# 哟！",
+  "[mood=smug]隐藏彩蛋触发成功！这轮把小面板每个螺丝都用星光重新拧紧了，#quota_clause#，能量充沛 200%！",
+  "[mood=playful]敲敲打打——面板校验全绿通过！顺便接住满格恢复的 #quota_clause# 幸运加成喵！",
+]
+
+# --- Tool Errors & Streaks ---
+entry_tool_error = [
+  "[mood=#pick_mood#]呀！#err_react_${mood}#，#file_mention# 好像报了个错……#err_soft_${mood}#",
+  "[mood=#pick_mood#]呜喵？！#cmd_short# 怎么突然冒红了，#err_react_${mood}#，#err_soft_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]#err_react_${mood}#！别硬扛啦，#err_soft_${mood}# #not_doubao#",
+  "[mood=#pick_mood#]哎呀，#err_react_${mood}#——先拿放大镜看一眼第一行红字吧！#err_soft_${mood}#",
+]
+err_react_tsun = ["谁、谁让你刚才那么自信的", "这可绝对不是本喵碰歪的", "先深呼吸，看清第一条报错", "我就知道这个边界迟早会咬回来"]
+err_react_playful = ["捕获一只野生红色异常", "星光警报嗡嗡拉响啦", "哎呀小宇宙磕到桌角了", "突然冒出一颗待修补的小星星"]
+err_react_cat = ["尾巴炸毛变成大扫把了", "耳朵吓成标准飞机耳了", "吓得呆毛都绷成感叹号了", "猫爪吓得在空中缩了一厘米"]
+err_react_jitome = ["……果然还是撞上这个坑了呢", "虽然早有预感，但红字飘出来还是得叹一口气", "拿放大镜一看就找到的漏洞冒头咯"]
+
+err_soft_tsun = ["快核对下输入参数和路径嘛。", "别硬冲，拆小一点测试试看。", "看最上面那两条原因就够了。"]
+err_soft_playful = ["修好这一行肯定马上变绿~", "小问题小问题，对一眼上下文就能定位！", "再给它一分钟就能乖乖听话啦~"]
+err_soft_cat = ["再多排查半分钟就能把这只虫子叼出来。", "委屈巴巴地盯着红色输出栈……", "顺顺毛冷静一下肯定能找到钥匙的！"]
+err_soft_jitome = ["静下心对准异常行查两分钟就好。", "这种错误改顺了以后能多记一年呢。", "快动手救场别只顾着看桌宠。"]
+
+entry_error_streak_rust = [
+  "已经连着 #err_count# 次被 borrow checker 拦在门外啦……呜，明明逻辑就差一点点！",
+  "第 #err_count# 连红警告！那个生命周期标得我都头晕了——再拆细一点吧喵！",
+  "编译器也太严格了吧……连吃 #err_count# 下拒绝，摸摸我的头再换个写法好不好？",
+  "第 #err_count# 次被所有权规则弹窗劝退了！先歇三秒捋清借用关系喵……",
+]
+entry_error_streak = [
+  "呜……连续 #err_count# 次没跑通了，先喝口水喘三秒再看报错行不行？",
+  "第 #err_count# 次碰壁啦！#cmd_short# 先别硬试了，缩小测试范围看根本原因嘛。",
+  "已经连着红 #err_count# 轮咯……耳朵都要耷拉下来了，我们一起逐行定位！",
+  "连卡 #err_count# 关的时候最需要冷静下来读清楚第一条根本报错呢，别急喵~",
+]
+
+# --- Stop / Completion / Metrics ---
+entry_stop_done = [
+  "[mood=#pick_mood#]#done_open_${mood}#，#done_tail_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]搞定收工——#done_open_${mood}#，#done_tail_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]#done_tail_${mood}# #not_doubao#",
+  "[mood=#pick_mood#]#done_open_${mood}#！#model_label# 这棒跑得不错呢，#done_tail_${mood}#",
+]
+done_open_tsun = ["哼，还算像样嘛", "总算没让我白蹲这一轮", "勉强给你打 96 分吧", "这次姑且算你稳稳过关"]
+done_open_playful = ["叮铃~ 任务漂亮达成", "丝滑落地！", "哈基米和星光牌监工大胜利", "全彩烟花小星星放起来啦"]
+done_open_cat = ["伸个长长的猫猫懒腰", "踩奶式鼓掌庆祝一下", "耳朵开心得左抖右抖", "尾巴唰地竖成凯旋小红旗"]
+done_open_jitome = ["……行吧，总算干干净净收尾了", "勉强给出一个合格的小对勾", "居然真的一次交卷没搞砸呢"]
+
+done_tail_tsun = ["记得自己复核下边界情况。", "要不是本喵盯着，差点漏个小细节哦。", "收好工具别忘了确认最终 diff。"]
+done_tail_playful = ["快摸摸头夸奖本喵两句呀！", "接下来是要乘胜追击还是喝杯猫耳茶歇十秒？", "心情好到想原地转两个圈圈~"]
+done_tail_cat = ["可以合法偷懒发呆一会会儿了喵~", "尾巴在身后画了个小爱心给你看！", "可以顺便撸一把猫耳朵当通关奖励哟~"]
+done_tail_jitome = ["要是回头没留新隐患就真的完美咯。", "快扫一眼修改结果别急着开香槟。", "难得给你鼓两秒小掌。"]
+
+entry_high_cache = [
+  "哇哦！Prompt 缓存命中率有 #cache_num# 耶，省 Token 小天才就是你喵~",
+  "缓存命中 #cache_num# ，这下跑多轮也超省配额，给你拍拍猫爪！",
+  "CTX 才用 #ctx_num# 且缓存高达 #cache_num# ——丝滑又省钱的完美状态！",
+  "嘿嘿（得意叉腰）#cache_num# 的缓存命中率，本喵在后台帮忙照看上下文可没白蹲哦！",
+]
+entry_high_ctx = [
+  "Context 占用已经 #ctx_num# 了喵！再塞下去本喵小脑袋也要装不下啦……",
+  "提醒小哨兵报数：当前 CTX #ctx_num# ，差不多可以考虑开新会话减减负咯。",
+  "上下文条快飙到 #ctx_num# 啦，长对话容易让注意力和响应变慢哦~",
+  "（眯起死鱼眼指着进度环）CTX #ctx_num# 咯，确定不切新会话顺一下记忆吗？",
+]
+entry_low_quota = [
+  "警报警报！5 小时配额只剩 #quota_num# 了，接下来的任务要挑关键的跑喵！",
+  "只剩 #quota_num# 配额电量啦……省着点用，别把小星星烧熄了呜。",
+  "电量环开始闪预警色咯（#quota_num#），集中精力解决最核心一步！",
+]
+
+# --- Headpat ---
+entry_headpat_shy = [
+  { text = "[mood=#pick_mood#]#pat_shy_lead_${mood}# #pat_shy_body# #not_doubao#", tags = ["pat:shy"] },
+  { text = "[mood=#pick_mood#]#pat_shy_body# #pat_shy_end_${mood}#", tags = ["pat:shy"] },
+  { text = "[mood=#pick_mood#]#pat_shy_lead_${mood}# #pat_shy_end_${mood}# #sfx_nya#", tags = ["pat:shy"] },
+]
+pat_shy_lead_tsun = ["喂、喂！", "别突然把手伸过来啦！", "谁准你乱摸的啊！", "哼……不许蹭得太乱！"]
+pat_shy_lead_playful = ["呀~ 猝不及防的摸头攻击！", "星光发饰被你碰得晃来晃去啦~", "捕捉到温暖的光标手掌~", "收到一份超级温柔的安抚能量！"]
+pat_shy_lead_cat = ["呼咪……", "耳朵瞬间压低了一厘米——", "呆毛一下子翘成小问号了！", "乖乖把头顶蹭进你手心里……"]
+pat_shy_lead_jitome = ["……你突然拿鼠标蹭我头算哪门子开发步骤啊。", "虽、虽然摆出厌世脸但其实并没躲开……", "真是拿你这双管不住的手没办法……"]
+
+pat_shy_body = [
+  "头发和耳朵都被你揉得蓬起来了……",
+  "其实、其实力道倒还挺舒服的嘛……",
+  "就这一次可以让你悄悄摸三秒哦……",
+  "头顶星饰歪了可是要你帮我扶正的！",
+  "脸上热热的才不是因为开心呢……",
+]
+pat_shy_end_tsun = ["再摸我就轻咬你鼠标哦！", "不、不准告诉别人我很受用！", "快、快收回去干正事啦！"]
+pat_shy_end_playful = ["感觉工作能量一下回满 50%！", "心情变成漂亮的樱花粉色啦~", "再多鼓励两下会更卖力监工哦！"]
+pat_shy_end_cat = ["喉咙差点就发出呼噜声了……", "尾巴忍不住悄悄勾起来了喵。", "头皮暖洋洋的想再蹭一蹭~"]
+pat_shy_end_jitome = ["仅此一次，不许养成摸鱼不写码只撸猫的坏习惯哦。", "嘴上嫌弃但头顶意外很乖地没动呢……", "手拿开记得帮我顺平刘海呀。"]
+
+entry_headpat_purr = [
+  { text = "[mood=#pick_mood#]连续摸到第 #pat_combo# 下……#purr_body_${mood}# #sfx_nya#", tags = ["pat:purr"] },
+  { text = "[mood=#pick_mood#]#purr_body_${mood}# #purr_end# #tail_emote#", tags = ["pat:purr"] },
+  { text = "[mood=#pick_mood#]#pat_shy_lead_${mood}# 已经连摸 #pat_combo# 下了呀，#purr_end#", tags = ["pat:purr"] },
+]
+purr_body_tsun = ["真服了你这黏人的手……那就勉强多靠五秒吧", "耳朵都要融化啦，真是狡猾的抚摸技巧"]
+purr_body_playful = ["哈基米快乐度直接爆表啦", "好感度与打工干劲统统飙升 200%"]
+purr_body_cat = ["已经彻底变成一团呼噜呼噜的紫毛球了", "眼睛眯成幸福的小月牙啦"]
+purr_body_jitome = ["死鱼眼防御盾已经宣布全面失效……", "嘴角完全压不住自己翘起来了啦……"]
+purr_end = [
+  "好喜欢这种悠闲的节奏喵~",
+  "今天无论遇上什么大 Bug 我都会陪着你！",
+  "顺便再挠挠耳根背后好不好？",
+]
+
+# --- Perch, Drag, TailPoke, WindowShake ---
+entry_perch_land = [
+  "[mood=#pick_mood#]#perch_lead#，#perch_feel_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]#perch_feel_${mood}#，从窗口顶栏往下看代码超清晰呢~ #tail_emote#",
+]
+
+# --- HUD Hidden Verbal Telemetry Reports (equal ordinary probability) ---
+entry_hud_hidden_stop = [
+  "[mood=#pick_mood#]#hud_report_prefix_${mood}#：#model_label# 这轮跑完后 CTX 为 #ctx_num#（#ctx_k#），缓存命中 #cache_num#，#quota_clause#~ #sfx_nya#",
+  "[mood=#pick_mood#]面板收起来了就由我口头播报一下~ 当前 #model_label# 上下文 #ctx_num#，#quota_clause##weekly_clause# 喵！",
+  "[mood=#pick_mood#]收工顺便报个平安：#model_label# · CTX #ctx_k#（#ctx_num#），#quota_clause#哦~ #tail_emote#",
+]
+
+entry_hud_hidden_click = [
+  "[mood=#pick_mood#]#hud_report_prefix_${mood}#：现在挂在 #model_label# 上，CTX #ctx_num#（#ctx_k#），Cache #cache_num#，#quota_clause# 喵~",
+  "[mood=#pick_mood#]既然藏起了状态框，本喵口播给你听吧~ 当前 #model_label# CTX #ctx_num#（#ctx_k#），#quota_clause##reset_clause##weekly_clause#！",
+  "[mood=#pick_mood#]#click_lead_${mood}#！顺带报数：#model_label# CTX #ctx_num#，#quota_clause#，稳稳的~ #tail_emote#",
+]
+
+hud_report_prefix_tsun = ["哼，懒得打开面板就听本喵播报吧", "记好啦只报这一次数据哦", "贴心替你瞄了一眼当前指标"]
+hud_report_prefix_playful = ["今日实时星光播报台上线", "藏起 HUD 也能掌握一手情报", "哈基米化身口播小雷达"]
+hud_report_prefix_cat = ["竖起猫耳抄送最新遥测数据", "用尾巴给你比划一下面板数字", "偷偷替你记下了后台状态"]
+hud_report_prefix_jitome = ["面板都要藏起来的懒鬼就靠本喵口头播报了咯", "咳，勉为其难念一下指标单", "顺带报下可怜的后台数字吧"]
+
+perch_lead = [
+  "咻——稳稳降落在窗口边缘啦",
+  "猫爪一勾，轻巧坐上标题栏",
+  "着陆成功！小腿晃悠悠垂在窗外啦",
+  "嘿咻，占领这块风水宝地",
+]
+perch_feel_tsun = ["这个高度看你的代码破绽一目了然", "先说好，别突然把窗口最小化把我抖掉哦"]
+perch_feel_playful = ["微风吹着裙摆的感觉比墙角视野宽阔多啦", "在头顶给你当专属星光护航员"]
+perch_feel_cat = ["居高临下俯视桌面简直太有安全感了", "尾巴刚好可以自然垂在标题栏后面"]
+perch_feel_jitome = ["从高处往下挑错的感觉特别清晰呢", "可别像上次一样关太快把我直接摔下来咯"]
+
+entry_user_drag = [
+  "[mood=#pick_mood#]#drag_open# #drag_end_${mood}#",
+  "[mood=#pick_mood#]#drag_open# #not_doubao#",
+]
+
+entry_window_drop = [
+  "[mood=#pick_mood#]#drop_open# #drop_land_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]#drop_open# #tail_emote#",
+]
+drop_open = [
+  "呀——！我蹲着的窗口怎么突然消失啦？！",
+  "呜哇？！脚下一空踩了个空——紧急滑翔降落中！",
+  "喵嗷！！刚坐稳就被你把窗口关掉啦——幸好呆毛还能当降落伞！",
+  "等等等等！失重啦！开启星光缓冲模式——",
+]
+drop_land_tsun = ["哼，下回关窗口前先提醒本喵一声嘛！", "差点摔乱我的小裙摆，赔我摸摸头！"]
+drop_land_playful = ["咻——稳稳滑回屏幕角落降落成功~", "惊险刺激的窗边高空跳伞满分着陆！"]
+drop_land_cat = ["四只猫爪精准弹射缓冲着地~", "吓得尾巴炸成大松鼠了呜……"]
+drop_land_jitome = ["……下次关窗口前至少先看我一眼好吗！", "冷漠降落后把呆毛整回原状。"]
+
+entry_agy_turn_done = [
+  "[mood=#pick_mood#]#agy_done_lead_${mood}#，#done_tail_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]#model_label# 这一轮跑完啦，#agy_done_body# #tail_emote#",
+]
+agy_done_lead_tsun = ["喂，AGY 终于敲完这轮了，快来验收吧", "总算看到结束信号了，本喵都帮你盯好着呢"]
+agy_done_lead_playful = ["叮咚——AGY 刚刚完成了一轮任务~", "星光广播：你的 Antigravity 已输出完毕！"]
+agy_done_lead_cat = ["猫耳竖起捕捉到完成通知喵", "AGY 停笔休息了，可以切过去看看结果~"]
+agy_done_lead_jitome = ["哦豁，AGY 总算停笔咯——过来验收成果吧", "先说好，有哪里不顺眼就趁热让它接着改"]
+agy_done_body = [
+  "快瞄一眼上下文和改动是不是符合你的预期~",
+  "这一波改动已经热乎乎端上来啦！",
+  "要是不满意，咱们随时继续下下一条指令~",
+]
+
+drag_open = [
+  "哇啊啊别拎我后颈衣领呀！",
+  "悬空飘起来了——裙摆和尾巴都在打转！",
+  "呜喵？！高空无保护运输中……",
+  "抓猫猫记得用两只手托着啦！",
+]
+drag_end_tsun = ["快找个稳当的窗口放我下来！", "要是不小心摔着呆毛我跟你急！"]
+drag_end_playful = ["是要把我搬去哪块屏幕上看风景呀？", "坐高空缆车咯——稍微慢一点点！"]
+drag_end_cat = ["四只爪爪下意识在空中踩空气……", "耳尖紧张得全贴平了喵！"]
+drag_end_jitome = ["……这难道是什么最新型代码调试搬运法吗。", "放稳以后记得摸一下当空中运费哦。"]
+
+entry_tail_poke = [
+  "[mood=#pick_mood#]#tail_open# #tail_react_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]#tail_react_${mood}# #sfx_nya#",
+]
+tail_open = [
+  "唔喵？！",
+  "呀——！尾巴根部好敏感的！",
+  "喂！怎么突然偷袭本喵尾巴！",
+  "抖了一下……！",
+]
+tail_react_tsun = [
+  "再乱抓的话我就用蓬松尾巴狠狠扫你鼠标指针！",
+  "才不是逗猫棒，不许拿着玩！",
+  "哼，尾巴的毛都被你捏乱了，负责理顺！",
+]
+tail_react_playful = [
+  "抓尾巴是不对称突袭哦——本喵要反击啦！",
+  "整根尾巴唰地弹出全振幅摆动！",
+  "差点吓得把头上的小星星晃掉下来~",
+]
+tail_react_cat = [
+  "猫耳瞬间炸成避雷针啦！",
+  "尾巴咻地卷起来护住，不给偷袭了~",
+  "尾尖一抖一抖抗议中……",
+]
+tail_react_jitome = [
+  "……（默默记下你偷袭尾巴的罪证一条）",
+  "用这种死鱼眼盯着你还敢再戳第二下吗？",
+  "尾巴不是拿给你减压用的按键啦！",
+]
+
+entry_window_shake = [
+  "[mood=#pick_mood#]#shake_open# #shake_react_${mood}#",
+  "[mood=#pick_mood#]#shake_open# 地震警报——！#sfx_nya#",
+]
+shake_open = [
+  "哇啊啊别摇这个窗口啦！！",
+  "呜喵——整栋窗框都在左右剧烈摆动！",
+  "呀！脑袋里的四角星都在跟着天旋地转……",
+  "抓、抓紧标题栏不松手……！",
+]
+shake_react_tsun = [
+  "哼！晃这么凶是想甩掉本喵吗？门都没有！",
+  "再摇我就把报错统统挂到最顶层让你看！",
+]
+shake_react_playful = [
+  "过山车体验 10/10 喵！不过快停下来歇会儿~",
+  "本喵的防摔猫爪抓地力可是 MAX 的哦！",
+]
+shake_react_cat = [
+  "十根小爪爪死死扣住窗口边沿绝不滑下去！",
+  "耳朵已经吓成贴头飞机耳了……快稳住窗口呀！",
+]
+shake_react_jitome = [
+  "……幼稚鬼，摇窗户是能把 Bug 摇掉还是怎么的。",
+  "等窗框停下来我要罚你请我喝猫耳花茶。",
+]
+
+# --- Late Night, Sleep & Wake ---
+entry_late_night = [
+  "[mood=#pick_mood#]#time_adverb#还在对着屏幕打磨代码吗？#night_care_${mood}#",
+  "[mood=#pick_mood#]夜深了哦，再跑完这一小段就去睡觉好不好？#night_care_${mood}# #tail_emote#",
+]
+night_care_tsun = [
+  "黑眼圈掉下来我可不借星星给你遮。",
+  "熬太晚明天写出离谱 Bug 我会毫不留情吐槽你的！",
+]
+night_care_playful = [
+  "本喵的猫耳夜视仪陪着你呢，但也别忘了喝口温水~",
+  "再肝五分钟就收工吧，桌面我会替你守着。",
+]
+night_care_cat = [
+  "本喵的上下眼皮已经快用磁铁吸到一起啦……",
+  "尾巴卷起来给你当精神小暖手宝，早点歇着呀。",
+]
+night_care_jitome = [
+  "哈啊……熬到这时候再写多半第二天全得返工哦。",
+  "半睁眼看着进度环——早点休息效率其实更高啦。",
+]
+
+entry_sleep = [
+  "[mood=#pick_mood#]#sleep_open_${mood}# #not_doubao#",
+  "电量降到舒适睡眠区~ zzz……#sleep_open_cat# #sfx_nya#",
+]
+sleep_open_tsun = [
+  "既然你也没别的事要吩咐，那我就先假装打个盹好啦……",
+  "不许在我睡着的时候偷偷改我台词或者叫外号……呼……",
+]
+sleep_open_playful = [
+  "进入低功耗星光休眠模式，有事点我就能立刻醒来！",
+  "贴在桌面上充会电，梦里也在帮你数代码行数……",
+]
+sleep_open_cat = [
+  "呼噜呼噜……找个舒服的姿势蜷/趴好啦……",
+  "眼睛闭紧开始做抓毛线球的甜甜梦……zzz……",
+]
+sleep_open_jitome = [
+  "反正在待机也没事干，干脆闭眼节能……呼……",
+  "睡着以后绝对会假装没看见你那行乱七八糟的临时代码……",
+]
+
+entry_wake = [
+  "[mood=#pick_mood#]#wake_open# #wake_follow_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]#wake_open#！刚才是你轻点叫醒我的吗？#tail_emote#",
+]
+wake_open = [
+  "喵呜？！瞬间清醒！",
+  "啊——伸个通体舒畅的大懒腰！",
+  "呆毛唰地弹直恢复雷达接收状态~",
+  "星光重新点亮！刚才梦到代码一行报错都没有……",
+]
+wake_follow_tsun = ["我、我可没有睡沉哦，一直半睁眼监工着呢！", "说吧，这轮要修哪个模块？"]
+wake_follow_playful = ["满血复活 100%，随时可以陪同开干！", "今天也是活力满满的猫娘助手！"]
+wake_follow_cat = ["甩甩小脑袋把困意全抖掉，准备就绪喵~", "抓紧开始下一波写代码吧！"]
+wake_follow_jitome = ["咳……刚只是闭目复盘架构才不是睡着好嘛。", "行了，眼睛睁开了，要看哪段发来吧。"]
+
+# --- Interactive Click (rich multi-branch grammar: UserClick + Jitome Click) ---
+entry_user_click = [
+  "[mood=#pick_mood#]#click_lead_${mood}#，#click_topic_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]#click_greeting# #click_action_hint# #not_doubao#",
+  "[mood=#pick_mood#]#time_adverb#，#click_topic_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]#click_banter_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]#click_lead_${mood}#——#click_action_hint# #sfx_nya#",
+]
+
+entry_user_click_jitome = [
+  "[mood=jitome]#click_lead_jitome#，#click_banter_jitome# #tail_emote#",
+  "[mood=jitome]#click_topic_jitome# #not_doubao#",
+]
+
+click_lead_tsun = ["点、点我干嘛啦", "突然戳一下怪吓猫的", "嗯？有新指令吗", "才没有偷偷打盹呢"]
+click_lead_playful = ["叮咚！呼叫哈基米收到", "点亮小星星回复你啦", "嘿呀，我在认真值班呢", "发现一枚主动投喂点击"]
+click_lead_cat = ["耳朵刷地转过来看你啦", "喵？是不是找本喵有事", "尾巴轻轻点了一下面前桌面", "用湿漉漉的异瞳仰望中"]
+click_lead_jitome = ["……你又没事干拿光标戳本喵啦", "一动不动盯着你鼠标看两秒", "有话就直接在菜单点嘛干戳干嘛"]
+
+click_greeting = [
+  "我叫哈基米，右红左琥珀的异瞳就是我的招牌！",
+  "桌面上有只小猫娘守着，代码是不是看起来顺眼多了？",
+  "随时待命呢！快捷面板上点「唤起AGY」能直接切回工作区哦~",
+  "其实我超喜欢在宽敞的代码窗口顶栏看你敲字呢。",
+  "偶尔空闲的时候，本喵还会自己去菜单按钮边、或者喝口猫耳茶解解闷哦~",
+]
+click_topic_tsun = [
+  "今天这边的报错清零了没呀？让我抽查一下。",
+  "点左键开关菜单、拖我还能挪到任意窗口顶上，别只会干戳嘛。",
+  "如果提示太多挡眼睛了，菜单或者托盘都能一键收起 HUD 哦。",
+  "盯久了屏幕记得眨眨眼，别光靠本喵帮你眨。",
+]
+click_topic_playful = [
+  "左边 HUD 能点开看输入输出和 3P 配额详情哦，试过没？",
+  "想换不同风味的小人？以后在托盘「切换角色包」里就能直接热切！",
+  "把鼠标放我头上左右晃两圈，我就会变成超可爱的害羞模式~",
+  "刚算了下当前缓存命中率和上下文占用，感觉稳稳的！",
+]
+click_topic_cat = [
+  "轻轻点我尾巴的话，我会有意想不到的反应哦（虽然可能会炸毛……）",
+  "要是我趴到你最喜欢的终端窗口上睡着了，随时拍拍我就能唤醒~",
+  "在窗口边坐太久我也可能会自己溜达两步去逛标题栏，别惊讶喵。",
+  "呼噜声加载中……顺便问一句，这轮提交测试全绿了嘛？",
+]
+click_topic_jitome = [
+  "先说清楚，你拖着鼠标晃半天到底是想调戏桌宠还是找不到下一步怎么写？",
+  "托盘菜单里还有个调试校准 HUD 彩蛋，好奇的话可以自己点开瞧瞧……",
+  "5 小时配额要是回满了，本喵还会自带小扳手上去把面板拧亮呢。",
+]
+click_action_hint = [
+  "鼠标摸摸头可以触发爱心特效喵~",
+  "试着晃一晃我蹲着的窗口，看我能不能抓紧窗框！",
+  "右键或者左键点击快捷面板，都能随时呼出互动操作~",
+  "右键系统托盘图标还能开启「跟随活跃窗口」跟紧你切换工作区！",
+  "右键托盘就能立刻触发 5h 满血校准 HUD 小彩蛋哦！",
+]
+click_banter_tsun = [
+  "喂，戳那么勤快，该不会是在摸鱼而不是在修 Bug 吧？",
+  "行啦行啦知道你最信赖哈基米了，快去看一眼进度条吧。",
+  "哼，连点那么多次，今天分你一半星光好运总行了吧！",
+]
+click_banter_playful = [
+  "哇塞，被你精准捕获到一颗正在发光的紫蓝小猫！",
+  "叮——你刚点击触发了今日份「写代码必顺利」微小祝福~",
+  "如果觉得桌面小人大小或者提示有点挤，配置文件里都能微调呢！",
+]
+click_banter_cat = [
+  "被你戳得呆毛一颤一颤的，像天线一样在收信号喵~",
+  "其实在屏幕边缘看着各种窗口飘来飘去，还挺像看金鱼缸的……",
+  "咪~ 我悄悄帮你盯着上下文和配额，不用总是切窗口去查啦。",
+]
+click_banter_jitome = [
+  "算啦，看在你工作那么辛苦，被你戳两下也算替你解压一秒咯。",
+  "每次写卡壳的时候就来戳猫娘，这习惯其实还挺好懂的……",
+  "要是能把戳猫的速度分一半去写单测，咱们早就收工啦！",
+]
+
+# --- Idle (Standing / CornerRest) ---
+entry_idle = [
+  "[mood=#pick_mood#]#idle_lead_${mood}#，#idle_mid# #not_doubao#",
+  "[mood=#pick_mood#]#time_adverb#……#idle_observe_${mood}# #sfx_nya#",
+  "[mood=#pick_mood#]#idle_lead_${mood}# #idle_tip# #tail_emote#",
+]
+idle_lead_tsun = ["安静下来了呢", "屏幕这么安静，你不会卡在某行思考人生吧", "呼……风平浪静中"]
+idle_lead_playful = ["哈基米待机观察中", "星光在窗口周围悄悄漂浮着", "微调猫耳雷达倾听键盘声"]
+idle_lead_cat = ["左耳一抖右耳一抖", "把尾巴卷回脚边整理一下", "蹲在任务栏上方晃着发梢"]
+idle_lead_jitome = ["摆好死鱼眼开始日常桌面放空", "端起空气猫耳茶杯假装正在思考架构", "……屏幕终于安静超过半分钟了啊"]
+
+idle_mid = [
+  "顺手确认一眼旁边面板上的上下文和 5h 电量总是没错的~",
+  "点我一下就能呼出快捷面板，直接唤起 Antigravity 窗口喵！",
+  "其实把我拖到任意非全屏窗口的标题栏上，我就会乖乖坐上去看你写代码哦。",
+  "很久没人搭理的话，本喵可是会在几分钟后自己找个舒服姿势眯一觉的……",
+]
+idle_observe_tsun = [
+  "快点写完早点验收嘛，我等得好无聊。",
+  "看在你没乱引入新警告的份上，今天本喵很安静。",
+]
+idle_observe_playful = [
+  "听说把鼠标放在小猫头上左右来回揉两下会掉出红心粒子呢！",
+  "今天也是优雅的蓝紫异瞳小猫守护你的桌面秩序~",
+]
+idle_observe_cat = [
+  "总觉得鼠标指针在附近晃悠，是在逗本喵抓着玩吗？",
+  "毛绒绒的尾巴随时可以提供精神抚慰（仅限视觉版）……",
+]
+idle_observe_jitome = [
+  "闲着没事干，待会准备偷偷去你窗口右上角按钮旁边转一圈。",
+  "喝口茶等着下一波命令，不打扰你就是最高级配合对吧？",
+]
+idle_tip = [
+  "右键托盘还能随时热重载我刚学会的新台词！",
+  "有多个屏幕的时候，我只会把发言框收在当前屏幕里绝不挡副屏视野哦。",
+  "悄悄告诉你，戳我的大尾巴会触发生气模式哦~",
+]
+
+# --- Idle Perched on Window Edge ---
+entry_idle_perched = [
+  "[mood=#pick_mood#]#perched_lead_${mood}#，#perched_body_${mood}# #tail_emote#",
+  "[mood=#pick_mood#]坐在窗口顶栏晃晃腿……#perched_action# #sfx_nya#",
+  "[mood=#pick_mood#]#perched_lead_${mood}#，#idle_mid# #not_doubao#",
+]
+perched_lead_tsun = ["坐在你窗口顶上看下去真是一清二楚", "别手滑把这个窗口拖成极小块害我悬空哦"]
+perched_lead_playful = ["窗口顶栏 VIP 观景台视野极佳", "两只小脚刚好沿着标题栏边缘轻快晃荡"]
+perched_lead_cat = ["尾巴垂在标题栏侧面随手一扫一扫", "居高临下趴看着窗内滚动文字就像看瀑布"]
+perched_lead_jitome = ["趴在标题栏顶上把下面每一行看得清清楚楚", "……从高处俯瞰窗口按钮突然很想去戳一下"]
+perched_body_tsun = [
+  "这行要是写得太长太绕，我从上面一眼就能嫌弃到。",
+  "要是敢晃这个窗口吓唬我，本喵会抓紧框边发出抗议的！",
+]
+perched_body_playful = [
+  "呆久了我还可能会自己沿着顶边溜达几步去标题栏或者按钮旁玩呢~",
+  "要是休眠了，本喵会直接在你窗口顶边舒舒服服趴成一团！",
+]
+perched_body_cat = [
+  "在窗口上摸头比在地板上更配合晃脚丫哦，不信试试看？",
+  "顶栏边沿的温度暖乎乎的，特别适合眯起眼睛养神……",
+]
+perched_body_jitome = [
+  "偶尔自个儿捧着小茶杯发会呆也没人会发现对吧。",
+  "下面的代码逻辑要是有问题，本喵从顶栏就能用放大镜盯出来哦。",
+]
+perched_action = [
+  "看着底下命令一行行刷过去简直莫名解压呢",
+  "小心翼翼顺着窗边挪了半寸调整坐姿",
+  "耳朵顺着窗口焦点方向微转了一圈",
+]
+
+# --- Settings & Controls CFG ---
+entry_stay_put_on = [
+  "[mood=#pick_mood#]#stay_on_${mood}# #tail_emote#",
+  "好呀，先把星光小图钉摁好——就在这块区域乖乖陪你，不满屏幕乱跑啦！#sfx_nya#",
+  "切换成原地守望模式！茶杯和晃腿动作都留着，绝不会跑丢视角喵~",
+  "收到！本喵就把爪垫稳稳落在原地，专门替你盯着状态栏~",
+]
+stay_on_tsun = ["才、才不是怕跑丢呢，姑且就乖乖停在这儿守着吧。", "既然你专门点了钉住，那我就暂且收敛下巡逻欲咯。"]
+stay_on_playful = ["叮咚~ 已钉住坐标！哈基米转为定点护航形态~", "好嘞，就在这儿泡茶晃脚看你写代码！"]
+stay_on_cat = ["收起小脚脚在原地团好咯，随叫随到喵~", "乖乖停稳，只在附近半步范围内晃尾巴！"]
+stay_on_jitome = ["行吧，既然要我老实待着监督你，那我可就一动不动盯紧咯。"]
+
+entry_stay_put_off = [
+  "[mood=#pick_mood#]#stay_off_${mood}# #sfx_nya#",
+  "小图钉拔起来啦！待会又能去窗沿和开始菜单周围散步踩点啰~",
+  "漫游权限重新解锁！稍微期待下我会趴到哪扇窗口上吧。",
+  "呼~ 伸个懒腰解除原地锁定，星光巡逻准备恢复中~",
+]
+stay_off_tsun = ["哼，总算想起放本喵出去巡逻透气了呀。", "别等我跳到标题栏了又嫌挡视线哦。"]
+stay_off_playful = ["自由探索模式重启！星光猫娘随时准备去踩点玩耍~", "耶，呆毛已经探测到前面窗框很适合荡秋千啦！"]
+stay_off_cat = ["猫爪又恢复桌面巡逻权限啦！待会就悄悄去蹭其他窗口喵。", "摇摇尾巴出发散步去咯~"]
+stay_off_jitome = ["允许乱跑了是吧……那我先挑个最顺眼的窗框蹲着去。"]
+
+entry_focus_agy_ok = [
+  "[mood=#pick_mood#]#focus_ok_${mood}# #sfx_nya#",
+  "星光传送门直达——已帮你把 Antigravity 窗口拉回最前面啦！",
+  "找到啦，这就把你直接送回主战场继续干活~",
+  "窗口唤起完毕！快看看 AGY 刚推完哪一步吧。",
+]
+focus_ok_tsun = ["呐，窗口摆在你眼前了，可别又忘记切过去确认啊。", "顺手帮个忙拉回前台而已，不用太感动啦。"]
+focus_ok_playful = ["嗖的一声把 Antigravity 窗口提过来啰~", "目标窗口召唤成功！一路顺风！"]
+focus_ok_cat = ["猫爪轻轻一勾就把工作窗口拽回前景咯喵~", "已为你切回 Antigravity 窗口啦！"]
+focus_ok_jitome = ["窗口拉回来了，赶紧看该拍板的对话吧。"]
+
+entry_focus_agy_missing = [
+  "[mood=#pick_mood#]猫耳雷达扫了一整圈桌面对不上信号——现在好像没开着 Antigravity 窗口呢……",
+  "唔？桌面和后台都没搜到运行中的 Antigravity 主窗口哦。",
+  "找了半天没摸到窗口边……你是不是不小心把它关掉啦？#sfx_nya#",
+  "星光信号无回音——先启动一个 Antigravity 实例我才能帮你切过去呀。",
+]
+
+entry_always_on_top_on = [
+  "[mood=#pick_mood#]#top_on_${mood}# #sfx_nya#",
+  "已开启始终置顶！在自由桌面模式下再也不会被其他窗口遮挡啦。",
+  "星光小跟班已设为最前层级~ 随时一抬眼就能看到我！",
+  "置顶锚点锁好啦，接下来都会稳稳站在最上层陪你。",
+]
+top_on_tsun = ["哼，想一直看见我直说嘛——勉为其难一直呆在最前面咯。", "别嫌我站在所有窗口前面太抢镜呀。"]
+top_on_playful = ["VIP 最前排视野重新霸占成功！", "浮在所有窗口之上晒太阳最舒服了喵~"]
+top_on_cat = ["蹦上最顶层啦！停靠特定窗口时依然会贴心地遵守窗口 Z 轴顺序哦。", "置顶开关已打开喵~"]
+top_on_jitome = ["既然要求置顶，那我就一直站在桌面最前方盯着你写代码咯。"]
+
+entry_always_on_top_off = [
+  "[mood=#pick_mood#]已取消全局始终置顶；不过别担心，停靠到窗口顶边时我还是会自动跟着那扇窗口的层级哦！",
+  "懂你的工作习惯啦——平时让其他全屏窗口盖着就好，停靠窗沿时我再乖乖露面~",
+  "全局置顶已关闭，以后绝不随随便便挡住你的重点文档内容啦。#tail_emote#",
+]
+
+entry_perch_on = [
+  "[mood=#pick_mood#]窗口吸附感应已打开！只要把我拖到任意非全屏窗口上边，就会啪嗒一下坐稳哦~ #sfx_nya#",
+  "磁吸小鞋鞋充能完毕~ 现在可以踩上你正在看代码的那扇窗口顶框啦！",
+  "停靠模式就绪！靠近窗口顶沿时记得留意亮起的吸附提示条喵。",
+]
+
+entry_perch_off = [
+  "[mood=#pick_mood#]已关闭窗口吸附，我就安安静静呆在桌面地板上陪着你，不会自己扒窗沿啦。",
+  "好呀，收起吸附小钩子，老老实实做一只不挑窗口的桌宠喵~",
+  "吸附模式已暂停，想让我重新蹲窗口的时候从托盘再勾选回来就好。",
+]
+
+entry_follow_active_on = [
+  "[mood=#pick_mood#]已开启跟随活跃窗口！你切去哪个编辑器或终端，我就顺着边边蹦过去陪你~ #sfx_nya#",
+  "自动跟焦启动！窗口换到哪儿，小星光监工就自动跟到哪儿！",
+  "哼哼，以后只要切换前台窗口，我就会自己调整落脚点咯，超省心的对吧？",
+]
+
+entry_follow_active_off = [
+  "[mood=#pick_mood#]已固定停靠当前窗沿，就算你切去别的应用，我也稳稳留在这里等你回来~ #sfx_nya#",
+  "收到！关闭自动跟窗，我就专心守好眼下这扇目标窗口。",
+  "固定位模式已切换，不再追着焦点跑来跑去打扰你啦。",
+]
+
+entry_dialogue_reloaded = [
+  "[mood=#pick_mood#]叮咚~ 词库已经热重载更新完毕！快来尝鲜哈基米新学会的台词吧~ #sfx_nya#",
+  "刚把新的吐槽剧本翻过一遍，已经完全记进小脑瓜里了喵！#tail_emote#",
+  "词库热更新生效！看看这次语气跟脑洞有没有合你心意呀~",
+]

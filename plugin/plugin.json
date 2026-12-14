@@ -1,0 +1,12 @@
+{
+  "name": "gemini-chan",
+  "displayName": "哈基米反重力桌宠",
+  "description": "超轻量 Antigravity 桌面宠物：内置多角色 .zip 角色包热切换（哈基米 / 雾宁），支持窗口顶边蹲坐、零黑框实时会话流与 CTX/配额双环监控。",
+  "version": "0.1.0",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "帮我检查这个项目的构建状态并修掉报错",
+    "运行测试并总结当前上下文与缓存命中情况",
+    "重构这个模块并保持单二进制轻量设计"
+  ]
+}

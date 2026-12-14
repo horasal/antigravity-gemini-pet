@@ -1,0 +1,45 @@
+{
+  "gemini-chan-pet": {
+    "enabled": false,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "bin\\gemini-chan.exe hook",
+        "timeout": 2
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "bin\\gemini-chan.exe hook",
+        "timeout": 2
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bin\\gemini-chan.exe hook",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "bin\\gemini-chan.exe hook",
+        "timeout": 2
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "bin\\gemini-chan.exe hook",
+        "timeout": 2
+      }
+    ]
+  }
+}
