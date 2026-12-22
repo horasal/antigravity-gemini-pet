@@ -301,6 +301,7 @@ pub struct TrayStrings {
     pub hud_always: &'static str,
     pub hud_hover: &'static str,
     pub hud_hidden: &'static str,
+    pub mute_bubbles: &'static str,
     pub perch: &'static str,
     pub follow_active: &'static str,
     pub stay_put: &'static str,
@@ -333,6 +334,7 @@ pub fn tray_strings(lang: Lang) -> TrayStrings {
             hud_always: "常显",
             hud_hover: "悬停延时浮现",
             hud_hidden: "隐藏",
+            mute_bubbles: "安静陪伴（静音气泡）",
             perch: "允许窗口吸附",
             follow_active: "跟随活跃窗口",
             stay_put: "待在原地（不乱跑）",
@@ -362,6 +364,7 @@ pub fn tray_strings(lang: Lang) -> TrayStrings {
             hud_always: "Always Show",
             hud_hover: "Reveal on Hover",
             hud_hidden: "Hidden",
+            mute_bubbles: "Quiet Mode (Mute Bubbles)",
             perch: "Window Perching",
             follow_active: "Follow Active Window",
             stay_put: "Stay Put (No Roam)",
@@ -485,6 +488,14 @@ pub fn fallback_hud_mode(mode: crate::config::HudDisplayMode, lang: Lang) -> &'s
         (Lang::En, HudDisplayMode::Always) => "Status HUD set to always show.",
         (Lang::En, HudDisplayMode::Hover) => "Status HUD set to reveal on hover.",
         (Lang::En, HudDisplayMode::Hidden) => "Status HUD hidden.",
+    }
+}
+
+pub fn fallback_mute_bubbles(muted: bool, lang: Lang) -> &'static str {
+    match (lang, muted) {
+        (Lang::Zh, false) => "取消安静陪伴啦，本喵又能开口陪你唠嗑咯~",
+        (Lang::En, false) => "Quiet mode off — back to chatting with you~",
+        (_, true) => "",
     }
 }
 

@@ -32,16 +32,18 @@ Ships out of the box with two complete `.zip` character packs (including matchin
 ## Features
 
 - **Playful Desktop Interactions**:
-  - Drag and drop onto any non-fullscreen window titlebar to perch on top (with leg swings or cozy lounging), or let her nap in the corner of your screen.
-  - Rub her head back and forth to trigger floating hearts; shake the window she is perched on to startle her off the ledge; toggle **Stay Put** anytime when you want zero roaming.
+  - Drag onto any non-fullscreen window **top edge** to perch (leg swings or cozy lounging), or onto a **left/right side edge** to cling and peek (pinned-edge soft-body sway, natural blinking, cursor-near surprise reaction, plus autonomous perched sprint edge-bonk recoil).
+  - Left-click by zone (head pat/coax, tail poke, body poke escalation), double-click for a cheerful greeting, rub her head for floating hearts, shake her perched window to startle her, or wave goodbye on exit with a fade-out animation.
 - **Live Antigravity Status HUD**:
   - Displays active model name, thinking effort tier (`XHigh`, `High`, etc.), prompt context & cache hit ratio, plus 5h reset countdown and weekly quota remaining.
+  - Supports **Always Show / Reveal on Hover / Hidden** modes with smooth GPU alpha fade (card and SDF rings together), and automatically shifts HUD, quick menu, and speech bubbles outside perched windows during side-peek.
   - Borders, color palettes, quick-menu icons, and status badges swap automatically with every character pack.
-- **Zero-Token In-Character Dialogue**:
-  - 100% local, zero-latency quip generation tailored to your active project, tool activity, error streaks, and remaining quota — without repeating stale lines.
-- **Single-File `.zip` Character Packs & Instant Bilingual UI (`Auto / 中文 / English`)**:
-  - Drop any `.zip` character pack into `assets/packs/` and swap instantly from the tray menu.
-  - UI labels, tray controls, HUD statuses, and character dialogue voices switch seamlessly between Chinese and English on the fly (defaults to matching your OS language).
+- **Zero-Token Pure-Speech Dialogue & Micro-Gestures**:
+  - 100% local, zero-latency quip generation tailored to your active project, tool activity, error streaks, and remaining quota — pure spoken character voice without parenthetical stage directions.
+  - Mood and event metadata automatically trigger matching micro-gestures (ear flick when sassy/deadpan, tail swish when playful, light hop for alerts, soft nod when cozy), paired with pre-measured typewriter bubbles and hover-pause reading.
+- **Single-File `.zip` Character Packs, Quiet Mode & Bilingual UI (`Auto / 中文 / English`)**:
+  - Drop any `.zip` character pack into `assets/packs/` and swap instantly from the tray menu (`gemini-chibi` includes 16 expressions, 12 poses including side-peek/blink/farewell, and 7 tool props).
+  - Toggle **Quiet Mode (Mute Bubbles)** directly from the tray for distraction-free meetings or reading while keeping the pet and hover HUD active. UI labels, tray controls, HUD statuses, and character voices switch seamlessly between Chinese and English.
 
 ---
 
@@ -57,10 +59,12 @@ Ships out of the box with two complete `.zip` character packs (including matchin
 
 | Action | Effect |
 | --- | --- |
-| **Left-click pet** | Toggle the 4-tile quick menu: **Stay Put / Roam**, **Open AGY**, **Show / Hide HUD**, **Sleep / Wake** |
-| **Drag & release near a titlebar** | Snap cleanly onto the top edge of any desktop window to perch |
+| **Left-click pet** | Zone-based feedback: head pat/coax, tail poke, or body poke escalation |
+| **Double-click pet** | Cheerful greeting on non-tail zones (undoes first-click body poke anger) |
+| **Right-click pet** | Toggle the 2×3 quick menu: **Stay Put / Roam**, **Open AGY**, **HUD Mode (On/Hover/Off)**, **Sleep / Wake**, **Say Hi**, **Say Bye** |
+| **Drag & release on window edge** | Snap to a **top edge** to perch or a **left/right side edge** to cling and peek |
 | **Rub across her head** | Trigger affectionate headpat reactions, shy expressions, and heart particles |
-| **Right-click tray icon** | Switch `.zip` character packs, toggle **中文 / English** (`语言 / Language`), Always-on-Top, Perching, Follow Active Window, Reload Dialogue, or Quit |
+| **Right-click tray icon** | Switch `.zip` packs, choose **Status HUD** (`Always Show / Reveal on Hover / Hidden`), toggle **Quiet Mode (Mute Bubbles)**, **中文 / English**, Always-on-Top, Perching, Follow Active Window, Reload Dialogue, or Quit |
 
 ### 3. Adding More Character Packs
 
@@ -97,7 +101,7 @@ No coding or manual sprite alignment required — an official **Antigravity Skil
 
 1. Copy [`docs/skills/gemini-chan-pet-maker`](docs/skills/gemini-chan-pet-maker/SKILL.md) into `%USERPROFILE%\.gemini\config\skills\gemini-chan-pet-maker` (global) or `.agents\skills\gemini-chan-pet-maker` (workspace). *(Also included in release zips under `skills/`.)*
 2. Start a chat in Antigravity with your reference artwork and ask it to craft a new desktop pet character pack.
-3. Approve the SD chibi concept sheet, then let Antigravity batch-generate parts, 12 chin-aligned expressions, full poses, props, themed UI frames, custom character dialogue, validate, and export `<your-pack>.zip`.
+3. Approve the SD chibi concept sheet, then let Antigravity batch-generate parts, 12+4 chin-aligned expressions, full/side-peek/blink/farewell poses (`blend-blink`), props, themed UI frames, pure-speech character dialogue, validate, and export `<your-pack>.zip`.
 4. Drop the finished `.zip` into `assets/packs/` and switch packs from the tray!
 
 ---

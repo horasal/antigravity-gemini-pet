@@ -37,13 +37,18 @@ Supported `op` values in `predicates`: `"eq"`, `"neq"`, `"gte"`, `"lte"`, `"cont
   { text = "盯着进度仪中……", weight = 1.2, tags = ["t:watch"], requires_tags = [], forbids_tags = ["t:watch"] }
   ```
 - **No raw Markdown backticks** (`` ` ``) — wrap commands or filenames in `「」`.
+- **Pure Spoken Dialogue Rule (no stage directions)**: Speech bubbles display spoken character lines ONLY. Do NOT write parenthetical action descriptions (e.g., `(swishes tail)`, `（脚尖晃了半圈）`, `tags = ["act:..."]`) or third-person narration. Instead, tag choices with `[mood=...]` and set rule `expression` so the engine triggers real physical micro-gestures automatically:
+  - `AttentionHop` (light alert bounce): `WaitingUserInput`, `StepError`, `SidePeekFound`, `WindowDrop`, `WindowShake`, `RunWallBonk`, `error`/`alert` topics, or `surprised`/`serious`/`redhot`/`dizzy` expressions.
+  - `EarFlick` (alternating single ear twitch): moods `jitome`, `tsun`, `wry`, `cool`, or `jitome`/`pout`/`aggrieved` expressions.
+  - `TailSwish` (playful tail/hair swish): `TailPoke`, `QuotaRefreshed`, `TurnDoneBig`, moods `playful`, `smug`, `cat`, or `wink_laugh`/`starry`/`smug` expressions.
+  - `SoftNod` (gentle head nod): `UserHeadpat`, `PokeCoax`, `Sleep`, `AppQuit`, mood `keen`, or `shy`/`calm`/`smile`/`coaxed`/`drowsy` expressions.
 - **Keep lines punchy** (roughly 12–48 Chinese characters so speech bubbles read comfortably at a glance).
 
 ## 3. Runtime `FactBag` Keys & Built-in Transient Symbols
 
 ### Available `predicates` keys:
-- **Scalars**: `event_kind`, `lang_stack` (`rust`, `typescript`, `python`, `go`, `unknown`), `last_tool`, `last_command`, `recent_error`, `last_file`, `posture` (`grounded`, `perched_window`, `corner_rest`, `dragged`), `activity` (`idle`, `working`, `happy`, `error_shock`, `sleeping`, `strolling`, `playing`), `is_perched` (`"true"`/`"false"`), `is_late_night` (`"true"`/`"false"`), `has_error` (`"true"`/`"false"`), `hud_hidden` (`"true"`/`"false"`), `has_telemetry` (`"true"`/`"false"`), `model_short`, `project_name`, `thinking_effort`, `session_title`, `active_step`, `step_progress`, `focus_summary`, `tool_summary`.
-- **Numbers**: `error_streak`, `step_done`, `step_total`, `delta_k`, `ctx_pct` (`0..100`), `cache_hit_pct` (`0..100`), `total_k`, `quota_pct` (`0..100`), `quota_weekly_pct` (`0..100`), `hour` (`0..23`), `idle_secs`, `headpat_combo`.
+- **Scalars**: `event_kind`, `lang_stack` (`rust`, `typescript`, `python`, `go`, `unknown`), `last_tool`, `last_command`, `recent_error`, `last_file`, `posture` (`grounded`, `perched_window`, `corner_rest`, `dragged`, `side_peek_left`, `side_peek_right`), `activity` (`idle`, `working`, `happy`, `error_shock`, `sleeping`, `strolling`, `playing`), `is_perched` (`"true"`/`"false"`), `is_late_night` (`"true"`/`"false"`), `has_error` (`"true"`/`"false"`), `hud_hidden` (`"true"`/`"false"`), `has_telemetry` (`"true"`/`"false"`), `is_sulking` (`"true"`/`"false"`), `is_friday_evening` (`"true"`/`"false"`), `tool_category`, `quota_mood`, `model_family`, `time_slot`, `festival`, `active_outfit`, `model_short`, `project_name`, `thinking_effort`, `session_title`, `active_step`, `step_progress`, `focus_summary`, `tool_summary`.
+- **Numbers**: `error_streak`, `step_done`, `step_total`, `delta_k`, `ctx_pct` (`0..100`), `cache_hit_pct` (`0..100`), `total_k`, `quota_pct` (`0..100`), `quota_weekly_pct` (`0..100`), `hour` (`0..23`), `idle_secs`, `headpat_combo`, `poke_anger`, `active_sessions`, `subagent_count`, `turn_tools`, `session_mins`.
 
 ### Built-in Transient `#symbols#` (always valid to reference in `[grammar]`):
 `#file_name#`, `#file_mention#`, `#cmd_short#`, `#err_count#`, `#lang_label#`, `#time_adverb#`, `#ctx_num#`, `#cache_num#`, `#quota_num#`, `#pat_combo#`, `#model_label#`, `#project_name#`, `#project_clause#`, `#ctx_k#`, `#quota_reset_str#`, `#reset_clause#`, `#weekly_clause#`, `#quota_clause#`, `#session_title#`, `#active_step#`, `#step_progress#`, `#focus_text#`, `#tool_summary#`.
@@ -63,6 +68,12 @@ Supported `op` values in `predicates`: `"eq"`, `"neq"`, `"gte"`, `"lte"`, `"cont
 - `UserClick` (optionally add a rule with `hud_hidden = "true"` & `has_telemetry = "true"` so clicking reports telemetry cleanly when HUD is tucked away!)
 - `UserHeadpat` (optionally add combo rule `headpat_combo >= 4`)
 - `UserDrag`, `PerchLand`, `WindowDrop`, `WindowShake`, `TailPoke`
+
+### Extended State, Window-Peek & Lifecycle Events (optional, recommended)
+- **Window-Side Peek & Exit**: `SidePeekAttach`, `SidePeekFound`, `SidePeekIdle`, `RunWallBonk`, `AppQuit`
+- **Poke / Shake Escalation**: `PokeSurprised`, `PokeAnnoyed`, `PokePuffed`, `PokeRedhot`, `PokeSulk`, `PokeCoax`, `PetShaken`
+- **Quota, Context & Workload**: `QuotaLow`, `QuotaCritical`, `QuotaEmpty`, `QuotaResetSoon`, `ContextCompact`, `ContextHigh`, `TurnDoneBig`, `MultiBusy`, `MultiSwamped`, `LongRun`, `LongSession`, `FridayEvening`
+- **Rival & Subagents**: `RivalClaude`, `RivalGpt`, `RivalBack`, `SubagentStart`, `SubagentMany`
 
 ### Settings Feedback Events (ALL 11, set `bypass_budget = true, cooldown_secs = 0.0`)
 - `StayPutOn`, `StayPutOff`

@@ -152,6 +152,115 @@ fn despeckle_isolated(img: &mut RgbaImage) {
     }
 }
 
+pub fn run_blend_blink(
+    base_path: &Path,
+    edited_path: &Path,
+    out_path: &Path,
+    x_min: f32,
+    x_max: f32,
+    y_min: f32,
+    y_max: f32,
+) -> Result<String, String> {
+    let base_img = image::open(base_path)
+        .map_err(|e| format!("open base {}: {e}", base_path.display()))?
+        .to_rgba8();
+    let (bw, bh) = base_img.dimensions();
+    if bw == 0 || bh == 0 {
+        return Err("base image is empty".into());
+    }
+
+    let edited_dyn = image::open(edited_path)
+        .map_err(|e| format!("open edited {}: {e}", edited_path.display()))?;
+    let edited_raw = edited_dyn.to_rgba8();
+    let (ew, eh) = edited_raw.dimensions();
+    let border_green = [
+        (0, 0),
+        (ew.saturating_sub(1), 0),
+        (0, eh.saturating_sub(1)),
+        (ew.saturating_sub(1), eh.saturating_sub(1)),
+    ]
+    .iter()
+    .any(|&(bx, by)| {
+        let p = edited_raw.get_pixel(bx, by);
+        p[3] > 200
+            && p[1] as i32 > p[0] as i32 + 40
+            && p[1] as i32 > p[2] as i32 + 40
+    });
+    let edited_cropped = if border_green {
+        let keyed = chroma_key_to_rgba(&edited_dyn);
+        if let Some(bbox) = alpha_bbox(&keyed, 20) {
+            crop_with_padding(&keyed, bbox, 0)
+        } else {
+            return Err("edited image became empty after chroma-key removal".into());
+        }
+    } else {
+        edited_raw
+    };
+    let edited_fit = imageops::resize(
+        &edited_cropped,
+        bw,
+        bh,
+        image::imageops::FilterType::Lanczos3,
+    );
+
+    let x0 = (x_min.clamp(0.0, 1.0)) * bw as f32;
+    let x1 = (x_max.clamp(0.0, 1.0)) * bw as f32;
+    let y0 = (y_min.clamp(0.0, 1.0)) * bh as f32;
+    let y1 = (y_max.clamp(0.0, 1.0)) * bh as f32;
+    if x1 <= x0 || y1 <= y0 {
+        return Err("blend box must have x_max > x_min and y_max > y_min".into());
+    }
+    let feather = 8.0f32;
+    let smooth = |edge0: f32, edge1: f32, x: f32| -> f32 {
+        let t = ((x - edge0) / (edge1 - edge0).max(0.001)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+
+    let mut out = base_img.clone();
+    let mut blended_px = 0u64;
+    for y in 0..bh {
+        let py = y as f32 + 0.5;
+        let wy = smooth(y0 - feather, y0 + feather * 0.5, py)
+            * (1.0 - smooth(y1 - feather * 0.5, y1 + feather, py));
+        if wy <= 0.001 {
+            continue;
+        }
+        for x in 0..bw {
+            let px = x as f32 + 0.5;
+            let wx = smooth(x0 - feather, x0 + feather * 0.5, px)
+                * (1.0 - smooth(x1 - feather * 0.5, x1 + feather, px));
+            let w = (wx * wy).clamp(0.0, 1.0);
+            if w <= 0.001 {
+                continue;
+            }
+            let bp = *base_img.get_pixel(x, y);
+            let ep = *edited_fit.get_pixel(x, y);
+            let ew_a = (ep[3] as f32 / 255.0) * w;
+            let r = (bp[0] as f32 * (1.0 - ew_a) + ep[0] as f32 * ew_a)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            let g = (bp[1] as f32 * (1.0 - ew_a) + ep[1] as f32 * ew_a)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            let b = (bp[2] as f32 * (1.0 - ew_a) + ep[2] as f32 * ew_a)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            out.put_pixel(x, y, Rgba([r, g, b, bp[3]]));
+            blended_px += 1;
+        }
+    }
+
+    if let Some(parent) = out_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+    }
+    out.save(out_path)
+        .map_err(|e| format!("save {}: {e}", out_path.display()))?;
+    Ok(format!(
+        "Blended blink sprite {} ({bw}x{bh}, {blended_px} pixels in feathered region)",
+        out_path.display()
+    ))
+}
+
 fn alpha_bbox(img: &RgbaImage, alpha_threshold: u8) -> Option<(u32, u32, u32, u32)> {
     let (w, h) = img.dimensions();
     let mut min_x = w;
@@ -1197,6 +1306,46 @@ mod tests {
         }
         let plaque = image::open(&plaque_path).unwrap().to_rgba8();
         assert_eq!(plaque.dimensions(), (96, 34));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn blend_blink_preserves_outer_pixels_and_alpha() {
+        let dir = std::env::temp_dir().join(format!(
+            "gemini_chan_blend_blink_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let base_path = dir.join("base.png");
+        let edited_path = dir.join("edited.png");
+        let out_path = dir.join("out.png");
+
+        let mut base = RgbaImage::from_pixel(100, 100, Rgba([100, 120, 200, 255]));
+        for y in 0..10 {
+            for x in 0..100 {
+                base.put_pixel(x, y, Rgba([0, 0, 0, 0]));
+            }
+        }
+        base.save(&base_path).unwrap();
+
+        let edited = RgbaImage::from_pixel(100, 100, Rgba([240, 80, 90, 255]));
+        edited.save(&edited_path).unwrap();
+
+        let summary = run_blend_blink(&base_path, &edited_path, &out_path, 0.30, 0.70, 0.30, 0.50)
+            .expect("blend_blink should succeed");
+        assert!(summary.contains("100x100"));
+
+        let out = image::open(&out_path).unwrap().to_rgba8();
+        assert_eq!(out.dimensions(), (100, 100));
+        // Outer corner untouched
+        assert_eq!(*out.get_pixel(5, 80), *base.get_pixel(5, 80));
+        // Transparent top row preserves exact alpha 0
+        assert_eq!(out.get_pixel(50, 2)[3], 0);
+        // Center of eye box switched cleanly to edited color
+        assert_eq!(*out.get_pixel(50, 40), Rgba([240, 80, 90, 255]));
 
         let _ = fs::remove_dir_all(&dir);
     }

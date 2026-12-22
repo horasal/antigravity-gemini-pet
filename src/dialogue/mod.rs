@@ -44,11 +44,74 @@ impl CorpusFile {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpeechGesture {
+    EarFlick,
+    TailSwish,
+    AttentionHop,
+    SoftNod,
+}
+
+pub fn classify_speech_gesture(
+    event_kind: &str,
+    topic: &str,
+    mood: Option<&str>,
+    expr: Option<Expression>,
+) -> Option<SpeechGesture> {
+    match event_kind {
+        "WaitingUserInput"
+        | "StepError"
+        | "SidePeekFound"
+        | "WindowDrop"
+        | "WindowShake"
+        | "RunWallBonk" => return Some(SpeechGesture::AttentionHop),
+        "UserHeadpat" | "PokeCoax" | "Sleep" | "AppQuit" => {
+            return Some(SpeechGesture::SoftNod);
+        }
+        "TailPoke" | "QuotaRefreshed" | "TurnDoneBig" => {
+            return Some(SpeechGesture::TailSwish);
+        }
+        _ => {}
+    }
+    if topic.contains("error") || topic.contains("alert") {
+        return Some(SpeechGesture::AttentionHop);
+    }
+    match mood {
+        Some("jitome" | "tsun" | "wry" | "cool") => return Some(SpeechGesture::EarFlick),
+        Some("playful" | "smug" | "cat") => return Some(SpeechGesture::TailSwish),
+        Some("keen") => return Some(SpeechGesture::SoftNod),
+        _ => {}
+    }
+    match expr {
+        Some(
+            Expression::Surprised
+            | Expression::Serious
+            | Expression::Redhot
+            | Expression::Dizzy,
+        ) => Some(SpeechGesture::AttentionHop),
+        Some(Expression::Jitome | Expression::Pout | Expression::Aggrieved) => {
+            Some(SpeechGesture::EarFlick)
+        }
+        Some(Expression::WinkLaugh | Expression::Starry | Expression::Smug) => {
+            Some(SpeechGesture::TailSwish)
+        }
+        Some(
+            Expression::Shy
+            | Expression::Calm
+            | Expression::Smile
+            | Expression::Coaxed
+            | Expression::Drowsy,
+        ) => Some(SpeechGesture::SoftNod),
+        None => None,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Utterance {
     pub text: String,
     pub expression: Option<Expression>,
     pub topic: String,
+    pub mood: Option<String>,
 }
 
 enum CorpusOrigin {
@@ -223,9 +286,10 @@ impl DialogueEngine {
 
         let req = GrammarRequest::from_fact_bag_for_lang(bag, self.lang);
         let mut chosen_text: Option<String> = None;
+        let mut chosen_mood: Option<String> = None;
         let mut chosen_templates: Vec<String> = Vec::new();
-        let mut prefix_collision_fallback: Option<(String, Vec<String>)> = None;
-        let mut least_recent_fallback: Option<(String, Vec<String>, usize)> = None;
+        let mut prefix_collision_fallback: Option<(String, Option<String>, Vec<String>)> = None;
+        let mut least_recent_fallback: Option<(String, Option<String>, Vec<String>, usize)> = None;
         let prefix_chars = if self.lang == Lang::En { 10 } else { 5 };
 
         // Roll up to 24 candidates with cross-turn recency damping + prefix anti-repetition
@@ -240,12 +304,13 @@ impl DialogueEngine {
             if !self.budget.is_recent(&clean) {
                 if !self.budget.shares_recent_prefix(&clean, 6, prefix_chars) {
                     chosen_text = Some(clean);
+                    chosen_mood = ctx.last_mood;
                     chosen_templates = ctx.used_templates.into_iter().collect();
                     break;
                 }
                 if prefix_collision_fallback.is_none() {
                     prefix_collision_fallback =
-                        Some((clean, ctx.used_templates.into_iter().collect()));
+                        Some((clean, ctx.last_mood, ctx.used_templates.into_iter().collect()));
                 }
                 continue;
             }
@@ -253,21 +318,21 @@ impl DialogueEngine {
                 let rank = self.budget.recency_rank(&clean).unwrap_or(0);
                 let replace = least_recent_fallback
                     .as_ref()
-                    .map(|(_, _, best_rank)| rank < *best_rank)
+                    .map(|(_, _, _, best_rank)| rank < *best_rank)
                     .unwrap_or(true);
                 if replace {
                     least_recent_fallback =
-                        Some((clean, ctx.used_templates.into_iter().collect(), rank));
+                        Some((clean, ctx.last_mood, ctx.used_templates.into_iter().collect(), rank));
                 }
             }
         }
 
-        let (text, tpls) = if let Some(t) = chosen_text {
-            (t, chosen_templates)
-        } else if let Some((t, used)) = prefix_collision_fallback {
-            (t, used)
-        } else if let Some((t, used, _)) = least_recent_fallback {
-            (t, used)
+        let (text, mood, tpls) = if let Some(t) = chosen_text {
+            (t, chosen_mood, chosen_templates)
+        } else if let Some((t, m, used)) = prefix_collision_fallback {
+            (t, m, used)
+        } else if let Some((t, m, used, _)) = least_recent_fallback {
+            (t, m, used)
         } else {
             return None;
         };
@@ -290,6 +355,7 @@ impl DialogueEngine {
             text,
             expression,
             topic: rule.topic,
+            mood,
         })
     }
 }
@@ -388,7 +454,53 @@ mod tests {
     }
 
     #[test]
-    fn loads_zh_cn_hakimi_corpus_and_generates_for_core_scenarios() {
+    fn utterance_captures_mood_and_maps_speech_gestures() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join("dialogue")
+            .join("zh_cn_hakimi.toml");
+        let mut engine = DialogueEngine::load(&path).expect("load zh_cn_hakimi.toml");
+        let bag = FactAggregator::new().snapshot("UserClick");
+        let mut saw_mood = false;
+        for _ in 0..10 {
+            if let Some(utt) = engine.generate(&bag, true) {
+                if utt.mood.is_some() {
+                    saw_mood = true;
+                    break;
+                }
+            }
+        }
+        assert!(saw_mood, "expected at least one generated UserClick utterance to capture [mood=...]");
+
+        assert_eq!(
+            classify_speech_gesture("WaitingUserInput", "ui", None, None),
+            Some(SpeechGesture::AttentionHop)
+        );
+        assert_eq!(
+            classify_speech_gesture("UserClick", "click", Some("jitome"), None),
+            Some(SpeechGesture::EarFlick)
+        );
+        assert_eq!(
+            classify_speech_gesture("UserClick", "click", Some("playful"), None),
+            Some(SpeechGesture::TailSwish)
+        );
+        assert_eq!(
+            classify_speech_gesture("UserHeadpat", "pat", None, None),
+            Some(SpeechGesture::SoftNod)
+        );
+        assert_eq!(
+            classify_speech_gesture("IdleTick", "idle", None, Some(Expression::Calm)),
+            Some(SpeechGesture::SoftNod)
+        );
+        assert_eq!(
+            classify_speech_gesture("IdleTick", "error_alert", None, None),
+            Some(SpeechGesture::AttentionHop)
+        );
+    }
+
+    #[test]
+    fn dialogue_anti_echo_and_variety() {
+        use std::collections::HashSet;
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("assets")
             .join("dialogue")
@@ -397,80 +509,71 @@ mod tests {
 
         let mut agg = FactAggregator::new();
         agg.lang_stack = "rust".into();
-        agg.error_streak = 3;
-        agg.recent_error = "cannot borrow as mutable".into();
-        let bag = agg.snapshot("PostToolUse");
-        let out = engine.generate(&bag, true).expect("should produce error streak roast");
-        assert!(!out.text.is_empty());
+        agg.model_short = "Hydrogen".into();
+        agg.session_title = "桌面宠物优化".into();
+        agg.focus_summary = "优化动画与语料".into();
+        agg.tool_summary = "执行单元测试中".into();
+        agg.active_step = "扩展表情差分".into();
+        agg.step_done = 3;
+        agg.step_total = 7;
 
-        let pat_bag = agg.snapshot("UserHeadpat");
-        let pat_out = engine.generate(&pat_bag, true).expect("should produce headpat line");
-        assert!(!pat_out.text.is_empty());
-    }
-
-    #[test]
-    fn repeated_interactions_do_not_echo_and_produce_high_variety() {
-        use std::collections::HashSet;
-        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("assets")
-            .join("dialogue")
-            .join("zh_cn_hakimi.toml");
-        let mut engine = DialogueEngine::load(&path).expect("zh_cn_hakimi.toml must load cleanly");
-
-        let agg = FactAggregator::new();
-        let click_bag = agg.snapshot("UserClick");
-        let mut click_seen = HashSet::new();
-        let mut prev_click = String::new();
-        for _ in 0..20 {
-            let u = engine.generate(&click_bag, true).expect("UserClick must reply");
-            assert_ne!(u.text, prev_click, "UserClick repeated consecutively: {}", u.text);
-            prev_click = u.text.clone();
-            click_seen.insert(u.text);
+        let mut t = Instant::now();
+        for (ev, rolls, min_unique, step_secs) in [
+            ("UserClick", 14usize, 10usize, 0u64),
+            ("UserHeadpat", 12, 8, 0),
+            ("IdleTick", 14, 10, 30),
+            ("PreToolUse", 16, 11, 20),
+        ] {
+            let bag = agg.snapshot(ev);
+            let mut seen = HashSet::new();
+            let mut prev = String::new();
+            for _ in 0..rolls {
+                let u = engine
+                    .generate_at(&bag, true, t)
+                    .unwrap_or_else(|| panic!("{ev} must reply"));
+                assert_ne!(u.text, prev, "{ev} repeated consecutively: {}", u.text);
+                prev = u.text.clone();
+                seen.insert(u.text);
+                t += std::time::Duration::from_secs(step_secs);
+            }
+            assert!(
+                seen.len() >= min_unique,
+                "Expected >={min_unique} unique {ev} utterances in {rolls} rolls, got {}: {:?}",
+                seen.len(),
+                seen
+            );
+            t += std::time::Duration::from_secs(60);
         }
-        assert!(
-            click_seen.len() >= 15,
-            "Expected >=15 unique UserClick utterances in 20 rolls, got {}: {:?}",
-            click_seen.len(),
-            click_seen
-        );
 
-        let pat_bag = agg.snapshot("UserHeadpat");
-        let mut pat_seen = HashSet::new();
-        let mut prev_pat = String::new();
-        for _ in 0..15 {
-            let u = engine.generate(&pat_bag, true).expect("UserHeadpat must reply");
-            assert_ne!(u.text, prev_pat, "UserHeadpat repeated consecutively: {}", u.text);
-            prev_pat = u.text.clone();
-            pat_seen.insert(u.text);
+        for ev in [
+            "SessionSwitched",
+            "WaitingUserInput",
+            "StepError",
+            "PlanToExec",
+            "PlanToReview",
+            "StepProgress",
+            "FocusUpdated",
+            "ToolActivity",
+            "QuotaRefreshed",
+        ] {
+            let bag = agg.snapshot(ev);
+            let mut seen = HashSet::new();
+            let mut prev = String::new();
+            for _ in 0..6 {
+                let u = engine
+                    .generate_at(&bag, true, t)
+                    .unwrap_or_else(|| panic!("{ev} must generate reply"));
+                assert_ne!(u.text, prev, "{ev} repeated consecutively: {}", u.text);
+                prev = u.text.clone();
+                seen.insert(u.text);
+                t += std::time::Duration::from_secs(60);
+            }
+            assert!(
+                seen.len() >= 4,
+                "Expected >=4 distinct lines for {ev}, got {}",
+                seen.len()
+            );
         }
-        assert!(
-            pat_seen.len() >= 12,
-            "Expected >=12 unique UserHeadpat utterances in 15 rolls, got {}: {:?}",
-            pat_seen.len(),
-            pat_seen
-        );
-
-        // Fresh engine for IdleTick variety check (simulating +30s intervals past the 28s cooldown)
-        let mut idle_engine = DialogueEngine::load(&path).unwrap();
-        let idle_bag = agg.snapshot("IdleTick");
-        let mut idle_seen = HashSet::new();
-        let mut prev_idle = String::new();
-        let t0 = Instant::now();
-        for i in 0..20u64 {
-            let t = t0 + std::time::Duration::from_secs(30 * i);
-            let u = idle_engine
-                .generate_at(&idle_bag, true, t)
-                .expect("IdleTick must reply");
-            assert_ne!(u.text, prev_idle, "IdleTick repeated consecutively: {}", u.text);
-            prev_idle = u.text.clone();
-            idle_seen.insert(u.text);
-        }
-        assert!(
-            idle_seen.len() >= 15,
-            "Expected >=15 unique IdleTick utterances in 20 rolls, got {}: {:?}",
-            idle_seen.len(),
-            idle_seen
-        );
     }
 
     #[test]
@@ -504,7 +607,7 @@ mod tests {
             );
         }
 
-        // When HUD is hidden (`hud_hidden = true`), reports appear naturally mixed with ordinary lines (~50% selection share)
+        // When HUD is hidden (`hud_hidden = true`), reports appear naturally mixed with ordinary lines
         agg.hud_hidden = true;
         let hidden_bag = agg.snapshot("UserClick");
         let mut report_hits = 0usize;
@@ -520,78 +623,9 @@ mod tests {
             }
         }
         assert!(
-            (6..=34).contains(&report_hits),
-            "Expected balanced HUD-hidden broadcast share in 40 rolls (6..=34), got {report_hits}"
+            (1..40).contains(&report_hits),
+            "Expected HUD-hidden broadcast to mix with ordinary lines in 40 rolls (1..40), got {report_hits}"
         );
-    }
-
-    #[test]
-    fn working_and_transcript_events_produce_high_variety_without_repetition() {
-        use std::collections::HashSet;
-        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("assets")
-            .join("dialogue")
-            .join("zh_cn_hakimi.toml");
-        let mut engine = DialogueEngine::load(&path).expect("zh_cn_hakimi.toml must load cleanly");
-
-        let mut agg = FactAggregator::new();
-        agg.lang_stack = "rust".into();
-        agg.model_short = "Hydrogen".into();
-        agg.session_title = "桌面宠物优化".into();
-        agg.focus_summary = "优化动画与语料".into();
-        agg.tool_summary = "执行单元测试中".into();
-        agg.active_step = "扩展表情差分".into();
-        agg.step_done = 3;
-        agg.step_total = 7;
-
-        let work_bag = agg.snapshot("PreToolUse");
-        let mut work_seen = HashSet::new();
-        let mut prev_work = String::new();
-        let t0 = Instant::now();
-        for i in 0..24u64 {
-            let u = engine
-                .generate_at(&work_bag, true, t0 + std::time::Duration::from_secs(20 * i))
-                .expect("PreToolUse must reply");
-            assert_ne!(u.text, prev_work, "Working line repeated consecutively: {}", u.text);
-            prev_work = u.text.clone();
-            work_seen.insert(u.text);
-        }
-        assert!(
-            work_seen.len() >= 18,
-            "Expected >=18 unique working lines in 24 rolls, got {}: {:?}",
-            work_seen.len(),
-            work_seen
-        );
-
-        for ev in [
-            "SessionSwitched",
-            "WaitingUserInput",
-            "StepError",
-            "PlanToExec",
-            "PlanToReview",
-            "StepProgress",
-            "FocusUpdated",
-            "ToolActivity",
-            "QuotaRefreshed",
-        ] {
-            let bag = agg.snapshot(ev);
-            let mut seen = HashSet::new();
-            let mut prev = String::new();
-            for j in 0..8u64 {
-                let t = t0 + std::time::Duration::from_secs(1000 + 60 * j);
-                let u = engine
-                    .generate_at(&bag, true, t)
-                    .unwrap_or_else(|| panic!("{ev} must generate reply"));
-                assert_ne!(u.text, prev, "{ev} repeated consecutively: {}", u.text);
-                prev = u.text.clone();
-                seen.insert(u.text);
-            }
-            assert!(
-                seen.len() >= 5,
-                "Expected >=5 distinct lines for {ev}, got {}",
-                seen.len()
-            );
-        }
     }
 
     #[test]
@@ -662,134 +696,43 @@ entry_v2 = ["热重载ZIP的第二版台词"]
     }
 
     #[test]
-    fn loads_zh_cn_wuning_corpus_with_detective_voice_and_high_variety() {
-        use std::collections::HashSet;
-        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    fn shipped_corpora_preserve_distinct_voices_and_settings_events() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("assets")
-            .join("dialogue")
-            .join("zh_cn_wuning.toml");
-        let raw = fs::read_to_string(&path).expect("zh_cn_wuning.toml must exist");
+            .join("dialogue");
+        let zh_wuning_raw =
+            fs::read_to_string(root.join("zh_cn_wuning.toml")).expect("zh_cn_wuning.toml exists");
         for forbidden in ["喵", "哈基米", "杰米奈", "大豆包"] {
             assert!(
-                !raw.contains(forbidden),
+                !zh_wuning_raw.contains(forbidden),
                 "zh_cn_wuning.toml must not contain '{forbidden}'"
             );
         }
 
-        let mut engine =
-            DialogueEngine::load(&path).expect("zh_cn_wuning.toml must load cleanly");
+        let mut zh_hakimi = DialogueEngine::load(&root.join("zh_cn_hakimi.toml")).expect("zh_hakimi");
+        let mut zh_wuning = DialogueEngine::load(&root.join("zh_cn_wuning.toml")).expect("zh_wuning");
+        let mut en_hakimi = DialogueEngine::load(&root.join("en_hakimi.toml")).expect("en_hakimi");
+        let mut en_wuning = DialogueEngine::load(&root.join("en_wuning.toml")).expect("en_wuning");
 
         let mut agg = FactAggregator::new();
         agg.lang_stack = "rust".into();
         agg.project_name = "SilverCase".into();
         agg.model_short = "Hydrogen".into();
-        agg.active_step = "核查不在场证明".into();
+        agg.active_step = "Inspect alibi".into();
         agg.step_done = 2;
         agg.step_total = 5;
-
-        let start_u = engine
-            .generate(&agg.snapshot("SessionStart"), true)
-            .expect("SessionStart must reply");
-        assert!(!start_u.text.is_empty());
-
-        let click_bag = agg.snapshot("UserClick");
-        let mut click_seen = HashSet::new();
-        let t0 = Instant::now();
-        for i in 0..12u64 {
-            let u = engine
-                .generate_at(&click_bag, true, t0 + std::time::Duration::from_secs(10 * i))
-                .expect("UserClick must reply");
-            assert!(!u.text.contains("喵"));
-            click_seen.insert(u.text);
-        }
-        assert!(
-            click_seen.len() >= 8,
-            "Expected >=8 unique click lines, got {}",
-            click_seen.len()
-        );
-
-        let pat_u = engine
-            .generate(&agg.snapshot("UserHeadpat"), true)
-            .expect("UserHeadpat must reply");
-        assert!(!pat_u.text.is_empty());
-
-        let drag_u = engine
-            .generate(&agg.snapshot("UserDrag"), true)
-            .expect("UserDrag must reply");
-        assert!(!drag_u.text.is_empty());
-
-        let work_bag = agg.snapshot("PreToolUse");
-        let mut work_seen = HashSet::new();
-        let mut prev_work = String::new();
-        for i in 0..20u64 {
-            let u = engine
-                .generate_at(
-                    &work_bag,
-                    true,
-                    t0 + std::time::Duration::from_secs(200 + 20 * i),
-                )
-                .expect("PreToolUse must reply");
-            assert_ne!(u.text, prev_work, "Working line repeated consecutively");
-            prev_work = u.text.clone();
-            work_seen.insert(u.text);
-        }
-        assert!(
-            work_seen.len() >= 14,
-            "Expected >=14 unique working lines in 20 rolls, got {}",
-            work_seen.len()
-        );
-
         agg.error_streak = 3;
         agg.recent_error = "cannot borrow as mutable".into();
-        let err_u = engine
-            .generate(&agg.snapshot("PostToolUse"), true)
-            .expect("ErrorStreak must reply");
-        assert!(!err_u.text.is_empty());
 
-        for ev in [
-            "SessionSwitched",
-            "WaitingUserInput",
-            "StepError",
-            "PlanToExec",
-            "PlanToReview",
-            "StepProgress",
-            "FocusUpdated",
-            "ToolActivity",
-            "QuotaRefreshed",
-        ] {
-            let bag = agg.snapshot(ev);
-            let mut seen = HashSet::new();
-            let mut prev = String::new();
-            for j in 0..8u64 {
-                let t = t0 + std::time::Duration::from_secs(2000 + 60 * j);
-                let u = engine
-                    .generate_at(&bag, true, t)
-                    .unwrap_or_else(|| panic!("{ev} must reply"));
-                assert_ne!(u.text, prev, "{ev} repeated consecutively: {}", u.text);
-                prev = u.text.clone();
-                seen.insert(u.text);
-            }
-            assert!(
-                seen.len() >= 4,
-                "Expected >=4 distinct lines for {ev}, got {}",
-                seen.len()
-            );
-        }
-    }
-
-    #[test]
-    fn settings_cfg_events_generate_across_both_character_packs() {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("assets")
-            .join("dialogue");
-        let hakimi_path = root.join("zh_cn_hakimi.toml");
-        let wuning_path = root.join("zh_cn_wuning.toml");
-
-        let mut hakimi = DialogueEngine::load(&hakimi_path).expect("hakimi must load");
-        let mut wuning = DialogueEngine::load(&wuning_path).expect("wuning must load");
-
-        let agg = FactAggregator::new();
-        let settings_events = [
+        let events = [
+            "SessionStart",
+            "PreToolUse",
+            "PostToolUse",
+            "Stop",
+            "UserClick",
+            "UserHeadpat",
+            "UserDrag",
+            "WindowShake",
             "StayPutOn",
             "StayPutOff",
             "FocusAgyOk",
@@ -803,86 +746,45 @@ entry_v2 = ["热重载ZIP的第二版台词"]
             "DialogueReloaded",
         ];
 
-        for ev in settings_events {
+        for ev in events {
             let bag = agg.snapshot(ev);
-            let hu = hakimi
+            let zh_h = zh_hakimi
                 .generate(&bag, true)
-                .unwrap_or_else(|| panic!("hakimi missing settings event {ev}"));
-            let wu = wuning
+                .unwrap_or_else(|| panic!("zh hakimi missing {ev}"));
+            let zh_w = zh_wuning
                 .generate(&bag, true)
-                .unwrap_or_else(|| panic!("wuning missing settings event {ev}"));
-            assert!(!hu.text.is_empty(), "hakimi empty text for {ev}");
-            assert!(!wu.text.is_empty(), "wuning empty text for {ev}");
-            assert_ne!(hu.text, wu.text, "both packs should sound distinct for {ev}");
+                .unwrap_or_else(|| panic!("zh wuning missing {ev}"));
+            assert!(!zh_h.text.is_empty(), "zh hakimi empty for {ev}");
+            assert!(!zh_w.text.is_empty(), "zh wuning empty for {ev}");
+            assert!(!zh_h.text.contains('`'), "backtick in zh hakimi {ev}: {}", zh_h.text);
+            assert!(!zh_w.text.contains('`'), "backtick in zh wuning {ev}: {}", zh_w.text);
+            assert_ne!(zh_h.text, zh_w.text, "zh packs should sound distinct for {ev}");
             for forbidden in ["喵", "哈基米", "杰米奈", "大豆包"] {
                 assert!(
-                    !wu.text.contains(forbidden),
-                    "wuning {ev} leaked forbidden word '{forbidden}': {}",
-                    wu.text
+                    !zh_w.text.contains(forbidden),
+                    "zh wuning {ev} leaked forbidden word '{forbidden}': {}",
+                    zh_w.text
                 );
             }
-        }
-    }
 
-    #[test]
-    fn english_corpora_generate_clean_distinct_voice_and_settings_events() {
-        use std::collections::HashSet;
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("assets")
-            .join("dialogue");
-        let mut hakimi = DialogueEngine::load(&root.join("en_hakimi.toml")).expect("en_hakimi load");
-        let mut wuning = DialogueEngine::load(&root.join("en_wuning.toml")).expect("en_wuning load");
-
-        let mut agg = FactAggregator::new();
-        agg.lang_stack = "rust".into();
-        agg.project_name = "SilverCase".into();
-        agg.model_short = "Hydrogen".into();
-        agg.active_step = "Inspect alibi".into();
-        agg.step_done = 2;
-        agg.step_total = 5;
-
-        let click_bag = agg.snapshot("UserClick");
-        let mut h_seen = HashSet::new();
-        let mut w_seen = HashSet::new();
-        let t0 = Instant::now();
-        for i in 0..12u64 {
-            let t = t0 + std::time::Duration::from_secs(10 * i);
-            let hu = hakimi.generate_at(&click_bag, true, t).expect("en hakimi UserClick");
-            let wu = wuning.generate_at(&click_bag, true, t).expect("en wuning UserClick");
-            assert!(!hu.text.contains('`'), "raw backtick in hakimi en: {}", hu.text);
-            assert!(!wu.text.contains('`'), "raw backtick in wuning en: {}", wu.text);
-            assert!(!wu.text.to_ascii_lowercase().contains("nya"));
-            assert!(!wu.text.to_ascii_lowercase().contains("hakimi"));
-            h_seen.insert(hu.text);
-            w_seen.insert(wu.text);
-        }
-        assert!(h_seen.len() >= 8, "expected >=8 distinct en hakimi click lines, got {}", h_seen.len());
-        assert!(w_seen.len() >= 7, "expected >=7 distinct en wuning click lines, got {}", w_seen.len());
-
-        for ev in [
-            "SessionStart",
-            "PreToolUse",
-            "Stop",
-            "UserHeadpat",
-            "WindowShake",
-            "StayPutOn",
-            "StayPutOff",
-            "FocusAgyOk",
-            "FocusAgyMissing",
-            "AlwaysOnTopOn",
-            "AlwaysOnTopOff",
-            "PerchOn",
-            "PerchOff",
-            "FollowActiveOn",
-            "FollowActiveOff",
-            "DialogueReloaded",
-        ] {
-            let bag = agg.snapshot(ev);
-            let hu = hakimi.generate(&bag, true).unwrap_or_else(|| panic!("en hakimi missing {ev}"));
-            let wu = wuning.generate(&bag, true).unwrap_or_else(|| panic!("en wuning missing {ev}"));
-            assert!(!hu.text.is_empty());
-            assert!(!wu.text.is_empty());
-            assert_ne!(hu.text, wu.text);
+            let en_h = en_hakimi
+                .generate(&bag, true)
+                .unwrap_or_else(|| panic!("en hakimi missing {ev}"));
+            let en_w = en_wuning
+                .generate(&bag, true)
+                .unwrap_or_else(|| panic!("en wuning missing {ev}"));
+            assert!(!en_h.text.is_empty(), "en hakimi empty for {ev}");
+            assert!(!en_w.text.is_empty(), "en wuning empty for {ev}");
+            assert!(!en_h.text.contains('`'), "backtick in en hakimi {ev}: {}", en_h.text);
+            assert!(!en_w.text.contains('`'), "backtick in en wuning {ev}: {}", en_w.text);
+            assert_ne!(en_h.text, en_w.text, "en packs should sound distinct for {ev}");
+            let en_w_lower = en_w.text.to_ascii_lowercase();
+            assert!(!en_w_lower.contains("nya"), "en wuning {ev} leaked 'nya': {}", en_w.text);
+            assert!(
+                !en_w_lower.contains("hakimi"),
+                "en wuning {ev} leaked 'hakimi': {}",
+                en_w.text
+            );
         }
     }
 

@@ -65,6 +65,13 @@ en = "dialogue/en_my_pet.toml"
 .\gemini-chan.exe cut-sheet --input raw\ui_status.jpg --out-dir pack --grid 2x2 --pad 2 --max-dim 96 --names "ui/status_working,ui/status_done,ui/status_wait,_" | Out-Host
 ```
 
+### `blend-blink` — Composite Eye-Only Blink Frames onto Pixel-Identical Base Poses
+```powershell
+.\gemini-chan.exe blend-blink --base pack\poses\side_peek_left.png --edited raw\side_peek_left_blink.jpg --out pack\poses\side_peek_blink_left.png --x-min 0.30 --x-max 0.88 --y-min 0.32 --y-max 0.47 | Out-Host
+.\gemini-chan.exe blend-blink --base pack\poses\side_peek_right.png --edited raw\side_peek_right_blink.jpg --out pack\poses\side_peek_blink_right.png --x-min 0.12 --x-max 0.70 --y-min 0.32 --y-max 0.47 | Out-Host
+```
+*If the edited image has a `#00FF00` background, `blend-blink` automatically strips green and crops before resizing to the base dimensions; it only composites RGB inside the feathered box while preserving the base sprite's exact alpha channel everywhere.*
+
 ### `render-preview` / `validate-pack` / `pack-zip`
 ```powershell
 .\gemini-chan.exe render-preview pack | Out-Host
@@ -104,7 +111,7 @@ Every `[[parts]]` / `[[sit_parts]]` entry computes world pivot = `bone_origin(pa
   - `100`: optional floating `orbit_star` (`parent = "root"`, `anim_role = "orbit_star"`)
 
 Supported `anim_role` values driven by the runtime controller:
-`"head"`, `"breath"`, `"tail"`, `"cape"`, `"ahoge"`, `"ear_left"`, `"ear_right"`, `"clip"`, `"hat"`, `"hair_lock_left"`, `"hair_lock_right"`, `"hair_back"`, `"arm_left"`, `"arm_right"`, `"leg_left"`, `"leg_right"`, `"sit_leg_left"`, `"sit_leg_right"`, `"orbit_star"`.
+`"head"`, `"breath"`, `"tail"`, `"cape"`, `"ahoge"`, `"ear_left"`, `"ear_right"`, `"clip"`, `"hat"`, `"hair_lock_left"`, `"hair_lock_right"`, `"hair_back"`, `"arm_left"`, `"arm_right"`, `"leg_left"`, `"leg_right"`, `"sit_leg_left"`, `"sit_leg_right"`, `"orbit_star"`, plus automatic pinned-edge soft-body mesh deformation for `"side_peek_left"` (`8x12`, pinned at `u = 1.0`) and `"side_peek_right"` (`8x12`, pinned at `u = 0.0`).
 
 Recommended spring block for secondary motion parts (hair/ears/cape/tail/head):
 ```toml
@@ -116,11 +123,17 @@ max_angle_deg = 14.0
 velocity_gain = 0.004
 ```
 
-### Required Expression, Pose & Prop Maps
-- `[expressions]`: define all 12 keys: `smile`, `calm`, `surprised`, `shy`, `pout`, `wink_laugh`, `serious`, `aggrieved`, `jitome`, `smug`, `starry`, `drowsy`.
+### Required & Optional Expression, Pose & Prop Maps
+- `[expressions]`: define all 12 required keys: `smile`, `calm`, `surprised`, `shy`, `pout`, `wink_laugh`, `serious`, `aggrieved`, `jitome`, `smug`, `starry`, `drowsy`.
+  - Optional extended keys (gracefully fallback when omitted): `blink`, `dizzy`, `redhot`, `coaxed`.
 - `[poses.sit]`, `[poses.sleep_corner]`, `[poses.lie_window]`, `[poses.drag]`, `[poses.work]`:
   each has `texture`, `scale` (target rendered height ~`220–255 px`), `anchor = [0.5, 0.94..0.96]` (bottom baseline except `sleep_corner` around `0.88`), `seat_y_ratio` (matching `anchor[1]`).
-- `[props]`: `wrench`, `quill_pad`, `magnifier`, `teacup`.
+  - Optional window-side cling & peek poses (flat clinging edge sits on `x = 0.97` for `left` and `x = 0.03` for `right`, `anchor = [0.97/0.03, 0.55]`, `seat_y_ratio = 0.55`, `scale ~ 0.54`):
+    `[poses.side_peek_left]`, `[poses.side_peek_right]`, `[poses.side_peek_found_left]`, `[poses.side_peek_found_right]`, `[poses.side_peek_blink_left]`, `[poses.side_peek_blink_right]`.
+  - Optional exit farewell pose: `[poses.bye]` (`anchor = [0.5, 0.96]`, `seat_y_ratio = 0.96`, `scale ~ 0.58`; runtime fades alpha when `farewell_progress > 0.70`).
+- `[props]`: required `wrench`, `quill_pad`, `magnifier`, `teacup`.
+  - Optional extended tool props: `paintbrush` (`drawing`), `terminal` (`running`), `beacon` (`delegating`).
+- Optional v3 `[mesh_rig]` mode: `version = 3` packs may declare `[mesh_rig]` (`rig_json`, `art_prefix`, optional `winter_rig_json` / `winter_art_prefix`, `stage_w`, `stage_h`, `target_height`) for full dense-mesh WebP rigs with per-pack seasonal outfits.
 
 ### `[ui]` & `[ui.theme]` (Optional Skinning)
 ```toml

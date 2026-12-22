@@ -1184,6 +1184,7 @@ pub struct ExpansionCtx<'a, R: Rng> {
     scopes: Vec<HashMap<String, String>>,
     pub used_tags: HashSet<String>,
     pub used_templates: HashSet<String>,
+    pub last_mood: Option<String>,
     rng: &'a mut R,
 }
 
@@ -1201,6 +1202,7 @@ impl<'a, R: Rng> ExpansionCtx<'a, R> {
             scopes: vec![request.initial_vars.clone()],
             used_tags: HashSet::new(),
             used_templates: HashSet::new(),
+            last_mood: None,
             rng,
         }
     }
@@ -1218,6 +1220,7 @@ impl<'a, R: Rng> ExpansionCtx<'a, R> {
             scopes: vec![request.initial_vars.clone()],
             used_tags: HashSet::new(),
             used_templates: HashSet::new(),
+            last_mood: None,
             rng,
         }
     }
@@ -1275,6 +1278,9 @@ impl<'a, R: Rng> ExpansionCtx<'a, R> {
                 }
                 TemplateNode::Assign { var, value } => {
                     let evaluated = self.eval_nodes(value, depth + 1);
+                    if var == "mood" {
+                        self.last_mood = Some(evaluated.clone());
+                    }
                     if let Some(frame) = self.scopes.last_mut() {
                         frame.insert(var.clone(), evaluated);
                     }

@@ -119,6 +119,8 @@ pub struct PuppetController {
     drag_swing_spring: SecondOrderSpring,
     look_x: SecondOrderSpring,
     look_y: SecondOrderSpring,
+    side_peek_bend_spring: SecondOrderSpring,
+    speech_gesture_cooldown: f32,
     pub particles: Vec<Particle>,
     sleep_zzz_accum: f32,
     work_star_accum: f32,
@@ -174,6 +176,8 @@ impl PuppetController {
             drag_swing_spring: SecondOrderSpring::new(2.2, 0.32, 0.85, 0.0),
             look_x: SecondOrderSpring::new(3.0, 0.75, 0.5, 0.0),
             look_y: SecondOrderSpring::new(3.0, 0.75, 0.5, 0.0),
+            side_peek_bend_spring: SecondOrderSpring::new(3.2, 0.48, 0.9, 0.0),
+            speech_gesture_cooldown: 0.0,
             particles: Vec::new(),
             sleep_zzz_accum: 0.0,
             work_star_accum: 0.0,
@@ -375,6 +379,8 @@ impl PuppetController {
         let dt = dt.clamp(0.001, 0.15);
         self.time += dt;
         self.bounce_cooldown = (self.bounce_cooldown - dt).max(0.0);
+        self.speech_gesture_cooldown = (self.speech_gesture_cooldown - dt).max(0.0);
+        self.side_peek_bend_spring.update(dt, 0.0);
 
         for p in &mut self.particles {
             p.age += dt;
@@ -420,11 +426,105 @@ impl PuppetController {
         (Vec::new(), Vec::new())
     }
 
+    pub fn trigger_speech_gesture(&mut self, gesture: crate::dialogue::SpeechGesture) {
+        use crate::dialogue::SpeechGesture;
+        if self.speech_gesture_cooldown > 0.0 {
+            return;
+        }
+        self.speech_gesture_cooldown = 0.65;
+        if let Some(mc) = &mut self.mesh_ctrl {
+            match gesture {
+                SpeechGesture::EarFlick => {
+                    self.ear_flick_side = -self.ear_flick_side;
+                    mc.play_gesture(if self.ear_flick_side > 0 {
+                        "earFlick"
+                    } else {
+                        "earFlickL"
+                    });
+                }
+                SpeechGesture::TailSwish => mc.play_gesture("tailSwish"),
+                SpeechGesture::AttentionHop => mc.play_gesture("hop"),
+                SpeechGesture::SoftNod => mc.play_gesture("nod"),
+            }
+            return;
+        }
+        match gesture {
+            SpeechGesture::EarFlick => {
+                self.ear_flick_side = -self.ear_flick_side;
+                self.ear_flick_dur = 0.24;
+                let dir = self.ear_flick_side as f32;
+                let ear_id = if self.ear_flick_side > 0 {
+                    "ear_right"
+                } else {
+                    "ear_left"
+                };
+                if let Some(sp) = self.part_springs.get_mut(ear_id) {
+                    sp.impulse(dir * 88.0);
+                }
+                if let Some(sp) = self.part_springs.get_mut("ahoge") {
+                    sp.impulse(dir * 42.0);
+                }
+                if let Some(sp) = self.part_springs.get_mut("hat") {
+                    sp.impulse(dir * 14.0);
+                }
+                self.side_peek_bend_spring.impulse(dir * 5.0);
+            }
+            SpeechGesture::TailSwish => {
+                if let Some(sp) = self.part_springs.get_mut("tail") {
+                    sp.impulse(115.0);
+                }
+                if let Some(sp) = self.part_springs.get_mut("cape") {
+                    sp.impulse(45.0);
+                }
+                if let Some(sp) = self.part_springs.get_mut("hair_lock_left") {
+                    sp.impulse(-34.0);
+                }
+                if let Some(sp) = self.part_springs.get_mut("hair_lock_right") {
+                    sp.impulse(34.0);
+                }
+                self.squash_spring.impulse(-0.65);
+                self.side_peek_bend_spring.impulse(6.5);
+            }
+            SpeechGesture::AttentionHop => {
+                self.squash_spring.impulse(-1.45);
+                if let Some(sp) = self.part_springs.get_mut("ear_left") {
+                    sp.impulse(-55.0);
+                }
+                if let Some(sp) = self.part_springs.get_mut("ear_right") {
+                    sp.impulse(55.0);
+                }
+                if let Some(sp) = self.part_springs.get_mut("ahoge") {
+                    sp.impulse(72.0);
+                }
+                if let Some(sp) = self.part_springs.get_mut("hat") {
+                    sp.impulse(-22.0);
+                }
+                self.side_peek_bend_spring.impulse(-9.5);
+            }
+            SpeechGesture::SoftNod => {
+                if let Some(sp) = self.part_springs.get_mut("head_plate") {
+                    sp.impulse(24.0);
+                } else if let Some(sp) = self.part_springs.get_mut("head") {
+                    sp.impulse(24.0);
+                }
+                if let Some(sp) = self.part_springs.get_mut("hair_lock_left") {
+                    sp.impulse(-20.0);
+                }
+                if let Some(sp) = self.part_springs.get_mut("hair_lock_right") {
+                    sp.impulse(20.0);
+                }
+                self.squash_spring.impulse(-0.45);
+                self.side_peek_bend_spring.impulse(4.2);
+            }
+        }
+    }
+
     pub fn trigger_bounce(&mut self, vel: f32) {
         if let Some(mc) = &mut self.mesh_ctrl {
             mc.play_gesture(if vel < -2.0 { "bounce" } else { "hop" });
         }
         self.squash_spring.impulse(vel);
+        self.side_peek_bend_spring.impulse(vel * 4.5);
         for (id, s) in &mut self.part_springs {
             let dir = if id.contains("left") { -1.0 } else { 1.0 };
             s.impulse(vel * 38.0 * dir);
@@ -444,6 +544,7 @@ impl PuppetController {
             mc.override_state("petted", 2.8, Some("nod"));
         }
         self.squash_spring.impulse(-1.4);
+        self.side_peek_bend_spring.impulse(-6.0);
         for (id, s) in &mut self.part_springs {
             if id.contains("ear") || id == "ahoge" || id == "tail" || id.contains("hair_lock") {
                 s.impulse(64.0);
@@ -471,6 +572,7 @@ impl PuppetController {
             mc.play_gesture("tailSwish");
         }
         self.squash_spring.impulse(2.0);
+        self.side_peek_bend_spring.impulse(10.5);
         if let Some(t) = self.part_springs.get_mut("tail") {
             t.impulse(145.0);
         }
@@ -544,6 +646,7 @@ impl PuppetController {
             || self.drag_swing_spring.velocity().abs() > 2.5
             || self.look_x.velocity().abs() > 0.35
             || self.look_y.velocity().abs() > 0.35
+            || self.side_peek_bend_spring.value().abs() > 0.35
             || (self.prop_alpha > 0.01 && self.prop_alpha < 0.99)
             || self.hop_x_smooth.abs() > 0.25
             || self.hop_y_smooth.abs() > 0.25
@@ -565,9 +668,11 @@ impl PuppetController {
         let dt = dt.clamp(0.001, 0.15);
         self.time += dt;
         self.bounce_cooldown = (self.bounce_cooldown - dt).max(0.0);
+        self.speech_gesture_cooldown = (self.speech_gesture_cooldown - dt).max(0.0);
         self.shudder_remaining = (self.shudder_remaining - dt).max(0.0);
         self.dizzy_remaining = (self.dizzy_remaining - dt).max(0.0);
         self.poke_shake_remaining = (self.poke_shake_remaining - dt).max(0.0);
+        self.side_peek_bend_spring.update(dt, 0.0);
 
         let low_energy = matches!(self.cutout_mood.quota_mood.as_str(), "critical" | "empty")
             || self.cutout_mood.is_sulking
@@ -1457,22 +1562,35 @@ impl PuppetController {
             }
         }
 
-        // 0b. Window-side cling & peek poses
+        // 0b. Window-side cling & peek poses (blink + pinned-edge soft-body mesh)
         if matches!(posture, PetPosture::SidePeekLeft | PetPosture::SidePeekRight) {
             let near = self.cutout_mood.side_peek_cursor_near;
-            let (pose_key, lean_x) = match posture {
+            let is_blinking = self.blink_duration > 0.0;
+            let (pose_key, fallback_key, role_name, lean_x) = match posture {
                 PetPosture::SidePeekLeft => (
-                    if near { "side_peek_found_left" } else { "side_peek_left" },
+                    if near {
+                        "side_peek_found_left"
+                    } else if is_blinking {
+                        "side_peek_blink_left"
+                    } else {
+                        "side_peek_left"
+                    },
+                    "side_peek_left",
+                    "side_peek_left",
                     if near { -5.0 } else { 0.0 },
                 ),
                 _ => (
-                    if near { "side_peek_found_right" } else { "side_peek_right" },
+                    if near {
+                        "side_peek_found_right"
+                    } else if is_blinking {
+                        "side_peek_blink_right"
+                    } else {
+                        "side_peek_right"
+                    },
+                    "side_peek_right",
+                    "side_peek_right",
                     if near { 5.0 } else { 0.0 },
                 ),
-            };
-            let fallback_key = match posture {
-                PetPosture::SidePeekLeft => "side_peek_left",
-                _ => "side_peek_right",
             };
             let chosen_key = if assets.rig.poses.contains_key(pose_key) {
                 pose_key
@@ -1484,8 +1602,8 @@ impl PuppetController {
                     let s = pose.scale * base_scale;
                     let w = tex.width as f32 * s * squash_x;
                     let h = tex.height as f32 * s * squash_y;
-                    let sway_rad = (self.breath_phase * 0.9).sin() * 0.045;
-                    let bob_y = self.breath_phase.sin() * 1.8;
+                    let sway_rad = (self.breath_phase * 0.9).sin() * 0.018;
+                    let bob_y = self.breath_phase.sin() * 1.4;
                     let quads = vec![DrawQuad {
                         texture_id: pose.texture.clone(),
                         pos: [PET_ANCHOR_X + lean_x, PET_SEAT_Y - 86.0 + bob_y],
@@ -1496,7 +1614,7 @@ impl PuppetController {
                         hit_zone: PetHitZone::Body,
                     }];
                     let metas = vec![CutoutMeshPartMeta {
-                        role: String::new(),
+                        role: role_name.to_string(),
                         tex_w: tex.width.max(1) as f32,
                         tex_h: tex.height.max(1) as f32,
                     }];
@@ -1986,6 +2104,57 @@ impl PuppetController {
                     vertices,
                     indices: grid_indices(cols, rows),
                 }
+            } else if matches!(role, "side_peek_left" | "side_peek_right") {
+                let cols = 8usize;
+                let rows = 12usize;
+                let c = q.angle_rad.cos();
+                let s = q.angle_rad.sin();
+                let out_sign = if role == "side_peek_left" { -1.0 } else { 1.0 };
+                let flick_pulse = if self.ear_flick_dur > 0.0 {
+                    (self.ear_flick_dur / 0.24 * std::f32::consts::PI).sin() * 3.8
+                } else {
+                    0.0
+                };
+                let bend = self.side_peek_bend_spring.value().clamp(-14.0, 14.0);
+                let mut vertices = Vec::with_capacity((cols + 1) * (rows + 1));
+                for r in 0..=rows {
+                    let v = r as f32 / rows as f32;
+                    let ear_w = (1.0 - (v / 0.34)).clamp(0.0, 1.0).powf(1.4);
+                    let hair_w = ((v - 0.42) / 0.58).clamp(0.0, 1.0).powf(1.35);
+                    for col in 0..=cols {
+                        let u = col as f32 / cols as f32;
+                        let pin_t = if role == "side_peek_left" {
+                            (1.0 - u).clamp(0.0, 1.0)
+                        } else {
+                            u.clamp(0.0, 1.0)
+                        };
+                        let pin_w = pin_t.powf(1.35);
+                        let dx = (out_sign
+                            * (self.breath_phase.sin() * 2.2
+                                + (self.breath_phase * 1.15 - v * 2.4).sin() * 3.2 * hair_w
+                                + flick_pulse * ear_w)
+                            + self.look_x.value() * 4.0
+                            + out_sign * bend * 0.38)
+                            * pin_w;
+                        let dy = ((self.breath_phase * 0.95 + u * 1.4).sin() * 2.6
+                            + self.look_y.value() * 3.2
+                            + bend * 0.48
+                            - flick_pulse * 0.55 * ear_w)
+                            * pin_w;
+                        let lx = lx0 + u * q.size[0] + dx;
+                        let ly = ly0 + v * q.size[1] + dy;
+                        vertices.push(MeshVertex {
+                            pos: [q.pos[0] + lx * c - ly * s, q.pos[1] + lx * s + ly * c],
+                            uv: [u, v],
+                            color: q.tint,
+                        });
+                    }
+                }
+                MeshDrawCall {
+                    texture_key: q.texture_id.clone(),
+                    vertices,
+                    indices: grid_indices(cols, rows),
+                }
             } else {
                 let c = q.angle_rad.cos();
                 let s = q.angle_rad.sin();
@@ -2383,11 +2552,11 @@ mod tests {
 
     #[test]
     fn cutout_hybrid_meshes_deform_cleanly_and_use_blink_and_tool_props() {
-        let pack_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        let pack_zip = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("assets")
             .join("packs")
-            .join("gemini-chibi");
-        let src = crate::pack_source::PackSource::open(&pack_dir).expect("open gemini-chibi");
+            .join("gemini-chibi.zip");
+        let src = crate::pack_source::PackSource::open(&pack_zip).expect("open gemini-chibi.zip");
         let assets = PuppetAssets::load_from_source(&src).expect("load gemini-chibi assets");
         let mut ctrl = PuppetController::new(&assets);
 
@@ -2539,12 +2708,84 @@ mod tests {
             &assets,
             1.0,
         );
+        let peek_mesh = ctrl
+            .draw_meshes()
+            .iter()
+            .find(|m| m.texture_key == "poses/side_peek_left.png")
+            .expect("expected side_peek_left pose");
+        assert_eq!(peek_mesh.vertices.len(), (8 + 1) * (12 + 1));
+        assert!(
+            peek_mesh
+                .vertices
+                .iter()
+                .all(|v| v.pos[0].is_finite() && v.pos[1].is_finite())
+        );
+
+        // Pinned right edge (col == 8, u == 1.0) must remain collinear with zero sway drift
+        let pinned_col: Vec<[f32; 2]> = (0..=12)
+            .map(|r| peek_mesh.vertices[r * 9 + 8].pos)
+            .collect();
+        let x0 = pinned_col[0][0];
+        let y0 = pinned_col[0][1];
+        let dx_edge = pinned_col[12][0] - x0;
+        let dy_edge = pinned_col[12][1] - y0;
+        let len_edge = dx_edge.hypot(dy_edge).max(1.0);
+        for p in &pinned_col {
+            let perp = ((p[0] - x0) * dy_edge - (p[1] - y0) * dx_edge).abs() / len_edge;
+            assert!(perp < 0.01, "pinned clinging edge drifted by {perp}");
+        }
+
+        // Verify blink pose activates during blink_duration when not cursor-near
+        assert!(
+            assets.rig.poses.contains_key("side_peek_blink_left"),
+            "gemini-chibi.zip must define side_peek_blink_left pose"
+        );
+        ctrl.blink_duration = 0.10;
+        ctrl.update(
+            1.0 / 60.0,
+            PetPosture::SidePeekLeft,
+            PetActivity::Idle,
+            Expression::Shy,
+            MotionStyle::None,
+            [0.0, 0.0],
+            0.0,
+            &assets,
+            1.0,
+        );
         assert!(
             ctrl.draw_meshes()
                 .iter()
-                .any(|m| m.texture_key == "poses/side_peek_left.png"),
-            "expected side_peek_left pose"
+                .any(|m| m.texture_key == "poses/side_peek_blink_left.png"),
+            "expected side_peek_blink_left during blink"
         );
+        ctrl.blink_duration = 0.0;
+
+        // Trigger all 4 speech gestures and verify finite geometry
+        for g in [
+            crate::dialogue::SpeechGesture::EarFlick,
+            crate::dialogue::SpeechGesture::TailSwish,
+            crate::dialogue::SpeechGesture::AttentionHop,
+            crate::dialogue::SpeechGesture::SoftNod,
+        ] {
+            ctrl.speech_gesture_cooldown = 0.0;
+            ctrl.trigger_speech_gesture(g);
+            ctrl.update(
+                1.0 / 60.0,
+                PetPosture::SidePeekLeft,
+                PetActivity::Idle,
+                Expression::Shy,
+                MotionStyle::None,
+                [0.0, 0.0],
+                0.0,
+                &assets,
+                1.0,
+            );
+            for m in ctrl.draw_meshes() {
+                for v in &m.vertices {
+                    assert!(v.pos[0].is_finite() && v.pos[1].is_finite());
+                }
+            }
+        }
 
         ctrl.set_cutout_mood(CutoutMoodInput {
             side_peek_cursor_near: true,

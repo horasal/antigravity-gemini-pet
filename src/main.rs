@@ -63,6 +63,30 @@ enum Command {
         #[arg(long)]
         out_plaque: Option<PathBuf>,
     },
+    /// Composite only the closed-eye blink region from an edited sprite onto a pixel-identical base PNG
+    BlendBlink {
+        /// Base open-eye sprite PNG (exact dimensions and alpha preserved)
+        #[arg(long)]
+        base: PathBuf,
+        /// Edited closed-eye sprite image (PNG/JPEG, optional #00FF00 background)
+        #[arg(long)]
+        edited: PathBuf,
+        /// Output blended blink sprite PNG
+        #[arg(long)]
+        out: PathBuf,
+        /// Normalized left edge of eye blend box (0.0..1.0)
+        #[arg(long, default_value_t = 0.15)]
+        x_min: f32,
+        /// Normalized right edge of eye blend box (0.0..1.0)
+        #[arg(long, default_value_t = 0.85)]
+        x_max: f32,
+        /// Normalized top edge of eye blend box (0.0..1.0)
+        #[arg(long, default_value_t = 0.28)]
+        y_min: f32,
+        /// Normalized bottom edge of eye blend box (0.0..1.0)
+        #[arg(long, default_value_t = 0.50)]
+        y_max: f32,
+    },
     /// Render an assembled multi-posture preview sheet (preview_assembled.png) for a pack directory
     RenderPreview {
         /// Path to the unpacked character pack directory
@@ -313,6 +337,22 @@ fn main() {
                 }
             }
         }
+        Some(Command::BlendBlink {
+            base,
+            edited,
+            out,
+            x_min,
+            x_max,
+            y_min,
+            y_max,
+        }) => match tools::pack_sdk::run_blend_blink(&base, &edited, &out, x_min, x_max, y_min, y_max)
+        {
+            Ok(summary) => println!("{summary}"),
+            Err(err) => {
+                eprintln!("blend-blink failed: {err}");
+                std::process::exit(1);
+            }
+        },
         Some(Command::RenderPreview { dir, out }) => {
             match tools::pack_sdk::run_render_preview(&dir, out.as_deref()) {
                 Ok(out_path) => println!("Rendered preview to {}", out_path.display()),

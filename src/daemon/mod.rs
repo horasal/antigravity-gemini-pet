@@ -2,7 +2,7 @@ pub mod tray;
 
 use crate::config::{AppConfig, HudDisplayMode, OutfitSetting};
 use crate::daemon::tray::{TrayAction, TrayHandle, init_tray};
-use crate::dialogue::DialogueEngine;
+use crate::dialogue::{DialogueEngine, SpeechGesture, classify_speech_gesture};
 use crate::hook::{HookEventKind, HookPayload};
 use crate::i18n::{self, LangSetting};
 use crate::ipc::server::{PipeServerGuard, start_pipe_server};
@@ -58,6 +58,7 @@ struct QueuedBubble {
     text: String,
     secs: Option<u64>,
     expr: Option<Expression>,
+    gesture: Option<SpeechGesture>,
 }
 
 struct BubbleState {
@@ -999,6 +1000,12 @@ impl DaemonApp {
         let bag = self.agg.snapshot(event_kind);
         if let Some(utt) = self.dialogue.generate(&bag, force_user) {
             tracing::debug!("spoke [{}]: {}", utt.topic, utt.text);
+            let gesture = classify_speech_gesture(
+                event_kind,
+                &utt.topic,
+                utt.mood.as_deref(),
+                utt.expression,
+            );
             let now = Instant::now();
             if force_user || self.bubble.is_none() {
                 if let Some(expr) = utt.expression {
@@ -1006,6 +1013,11 @@ impl DaemonApp {
                         && self.agg.activity != PetActivity::Sleeping
                     {
                         self.agg.expression = expr;
+                    }
+                }
+                if !self.agg.is_sleeping() && self.agg.posture != PetPosture::Dragged {
+                    if let Some(g) = gesture {
+                        self.puppet.trigger_speech_gesture(g);
                     }
                 }
                 self.bubble = Some(BubbleState::new(utt.text, Some(secs), now));
@@ -1017,6 +1029,7 @@ impl DaemonApp {
                     text: utt.text,
                     secs: Some(secs),
                     expr: utt.expression,
+                    gesture,
                 });
             }
             true
@@ -1650,6 +1663,18 @@ impl DaemonApp {
             TrayAction::SetHudMode(mode) => {
                 self.set_hud_mode(mode);
             }
+            TrayAction::ToggleMuteBubbles => {
+                self.config.mute_bubbles = !self.config.mute_bubbles;
+                let _ = self.config.save();
+                self._tray.sync_config_checks(&self.config, lang);
+                if self.config.mute_bubbles {
+                    self.bubble = None;
+                    self.bubble_queue.clear();
+                } else {
+                    self.puppet.trigger_speech_gesture(SpeechGesture::TailSwish);
+                    self.show_custom_bubble(i18n::fallback_mute_bubbles(false, lang), 3);
+                }
+            }
             TrayAction::TogglePerch => {
                 self.config.enable_window_perch = !self.config.enable_window_perch;
                 if !self.config.enable_window_perch && self.agg.is_perched() {
@@ -1904,6 +1929,11 @@ impl DaemonApp {
                         && self.agg.activity != PetActivity::Sleeping
                     {
                         self.agg.expression = expr;
+                    }
+                }
+                if !self.agg.is_sleeping() && self.agg.posture != PetPosture::Dragged {
+                    if let Some(g) = next.gesture {
+                        self.puppet.trigger_speech_gesture(g);
                     }
                 }
                 self.bubble = Some(BubbleState::new(next.text, next.secs, now));

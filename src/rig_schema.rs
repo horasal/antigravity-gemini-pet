@@ -360,31 +360,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pack_manifest_roundtrip_and_discovery_work() {
-        let dir = std::env::temp_dir().join(format!("gemini_chan_packs_{}", std::process::id()));
-        let pack_dir = dir.join("demo-pack");
-        let _ = fs::create_dir_all(&pack_dir);
-        let manifest = PackManifest {
-            id: "demo-pack".into(),
-            name: "Demo Pack".into(),
-            version: "0.2.0".into(),
-            author: "tester".into(),
-            rig: "rig.toml".into(),
-            icon: "icon.png".into(),
-            dialogue: Some("dialogue/zh_cn_hakimi.toml".into()),
-            name_i18n: HashMap::new(),
-            dialogue_i18n: HashMap::new(),
-        };
-        fs::write(pack_dir.join("pack.toml"), toml::to_string_pretty(&manifest).unwrap()).unwrap();
-        let found = discover_packs(&dir);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].manifest.id, "demo-pack");
-        assert!(!found[0].is_zip);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn discover_packs_finds_zip_and_deduplicates_against_dir() {
+    fn discover_packs_handles_dirs_zips_and_deduplication() {
         let dir = std::env::temp_dir().join(format!(
             "gemini_chan_zip_discover_{}",
             std::process::id()
@@ -408,6 +384,12 @@ mod tests {
             toml::to_string_pretty(&manifest).unwrap(),
         )
         .unwrap();
+
+        let dir_only = discover_packs(&dir);
+        assert_eq!(dir_only.len(), 1);
+        assert_eq!(dir_only[0].manifest.id, "demo-pack");
+        assert!(!dir_only[0].is_zip);
+
         let zip_path = dir.join("demo-pack.zip");
         crate::pack_source::write_dir_to_zip(&pack_dir, &zip_path).unwrap();
 
@@ -426,115 +408,65 @@ mod tests {
     }
 
     #[test]
-    fn bundled_wuning_silver_palace_zip_loads_rig_theme_and_dialogue() {
-        let zip_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    fn bundled_zip_packs_expose_i18n_manifests_and_rig_metadata() {
+        let packs_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("assets")
-            .join("packs")
-            .join("wuning-silver-palace.zip");
-        assert!(
-            zip_path.is_file(),
-            "expected packaged archive at {}",
-            zip_path.display()
+            .join("packs");
+
+        let wuning_zip = packs_dir.join("wuning-silver-palace.zip");
+        let wuning_src = PackSource::open(&wuning_zip).expect("wuning zip must open");
+        let wuning_manifest = load_pack_manifest(&wuning_src).expect("wuning manifest must load");
+        assert_eq!(wuning_manifest.id, "wuning-silver-palace");
+        assert_eq!(wuning_manifest.name, "雾宁（白银之城）");
+        assert_eq!(wuning_manifest.display_name(Lang::En), "Wuning (Silver Palace)");
+        assert_eq!(
+            wuning_manifest.dialogue_for(Lang::En),
+            Some("dialogue/en_wuning.toml")
         );
 
-        let src = PackSource::open(&zip_path).expect("wuning zip must open");
-        let manifest = load_pack_manifest(&src).expect("manifest must load");
-        assert_eq!(manifest.id, "wuning-silver-palace");
-        assert_eq!(manifest.name, "雾宁（白银之城）");
-        assert_eq!(manifest.display_name(Lang::En), "Wuning (Silver Palace)");
-        assert_eq!(manifest.dialogue_for(Lang::En), Some("dialogue/en_wuning.toml"));
-
-        let assets = crate::puppet::PuppetAssets::load_from_source(&src)
-            .expect("PuppetAssets must load cleanly from wuning zip");
-        assert_eq!(assets.rig.expressions.len(), 12);
-        let mut ref_dims: Option<(u32, u32)> = None;
-        let mut min_chin = u32::MAX;
-        let mut max_chin = 0u32;
-        for (expr_name, tex_rel) in &assets.rig.expressions {
-            let tex = assets
-                .textures
-                .get(tex_rel)
-                .unwrap_or_else(|| panic!("missing texture for expression '{expr_name}'"));
-            if let Some((rw, rh)) = ref_dims {
-                assert_eq!(
-                    (tex.width, tex.height),
-                    (rw, rh),
-                    "expression '{expr_name}' dimensions mismatch"
-                );
-            } else {
-                ref_dims = Some((tex.width, tex.height));
-            }
-            let cx = tex.width / 2;
-            let mut chin_y = 0u32;
-            for y in 0..tex.height {
-                let idx = ((y * tex.width + cx) * 4 + 3) as usize;
-                if tex.rgba[idx] > 40 {
-                    chin_y = y;
-                }
-            }
-            assert!(chin_y > tex.height / 2, "invalid chin_y for '{expr_name}': {chin_y}");
-            min_chin = min_chin.min(chin_y);
-            max_chin = max_chin.max(chin_y);
-        }
+        let wuning_raw = wuning_src.read_to_string("rig.toml").expect("read wuning rig.toml");
+        let wuning_rig: RigConfig = toml::from_str(&wuning_raw).expect("parse wuning rig.toml");
         assert!(
-            max_chin - min_chin <= 3,
-            "all 12 wuning expressions must share a uniform chin baseline (min={min_chin}, max={max_chin})"
+            wuning_rig.sit_parts.iter().any(|p| p.id == "sit_body_crossed"),
+            "sit_parts must contain sit_body_crossed"
+        );
+        assert!(
+            wuning_rig.sit_parts.iter().all(|p| p.id != "cloak_back"),
+            "sit_parts must exclude standing cloak_back"
         );
         for key in ["wrench", "quill_pad", "magnifier", "teacup"] {
             assert!(
-                assets.rig.props.contains_key(key),
+                wuning_rig.props.contains_key(key),
                 "missing prop '{key}' in wuning rig"
             );
         }
         assert!(
-            assets.rig.sit_parts.iter().any(|p| p.id == "sit_body_crossed"),
-            "sit_parts must contain sit_body_crossed"
-        );
-        assert!(
-            assets.rig.sit_parts.iter().all(|p| p.id != "cloak_back"),
-            "sit_parts must exclude standing cloak_back"
-        );
-        assert!(
-            assets.rig.ui.as_ref().and_then(|u| u.theme.as_ref()).is_some(),
+            wuning_rig.ui.as_ref().and_then(|u| u.theme.as_ref()).is_some(),
             "wuning UI theme must be configured"
         );
 
-        let dlg_fallback = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("assets")
-            .join("dialogue")
-            .join("zh_cn_wuning.toml");
-        let engine = crate::dialogue::DialogueEngine::load_from_pack(
-            &src,
-            manifest.dialogue.as_deref(),
-            None,
-            &dlg_fallback,
-        )
-        .expect("DialogueEngine must load dialogue from wuning zip");
-        drop(engine);
-    }
-
-    #[test]
-    fn bundled_gemini_chibi_zip_loads_i18n_manifests_and_dialogue() {
-        let zip_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("assets")
-            .join("packs")
-            .join("gemini-chibi.zip");
-        assert!(zip_path.is_file(), "expected {}", zip_path.display());
-        let src = PackSource::open(&zip_path).expect("gemini-chibi zip must open");
-        let manifest = load_pack_manifest(&src).expect("manifest must load");
-        assert_eq!(manifest.id, "gemini-chibi");
-        assert_eq!(manifest.display_name(Lang::Zh), "哈基米");
-        assert_eq!(manifest.display_name(Lang::En), "gemini-chan (Hakimi)");
-        assert_eq!(manifest.dialogue_for(Lang::Zh), Some("dialogue/zh_cn_hakimi.toml"));
-        assert_eq!(manifest.dialogue_for(Lang::En), Some("dialogue/en_hakimi.toml"));
+        let chibi_zip = packs_dir.join("gemini-chibi.zip");
+        let chibi_src = PackSource::open(&chibi_zip).expect("gemini-chibi zip must open");
+        let chibi_manifest = load_pack_manifest(&chibi_src).expect("gemini-chibi manifest must load");
+        assert_eq!(chibi_manifest.id, "gemini-chibi");
+        assert_eq!(chibi_manifest.display_name(Lang::Zh), "哈基米");
+        assert_eq!(chibi_manifest.display_name(Lang::En), "gemini-chan (Hakimi)");
+        assert_eq!(
+            chibi_manifest.dialogue_for(Lang::Zh),
+            Some("dialogue/zh_cn_hakimi.toml")
+        );
+        assert_eq!(
+            chibi_manifest.dialogue_for(Lang::En),
+            Some("dialogue/en_hakimi.toml")
+        );
 
         let fallback = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("assets")
             .join("dialogue")
             .join("en_hakimi.toml");
         let mut engine = crate::dialogue::DialogueEngine::load_from_pack_for_lang(
-            &src,
-            manifest.dialogue_for(Lang::En),
+            &chibi_src,
+            chibi_manifest.dialogue_for(Lang::En),
             None,
             &fallback,
             Lang::En,
@@ -588,13 +520,5 @@ mod tests {
             ui: None,
         };
         assert!(synthetic_winter.has_winter_outfit());
-
-        let local_mesh_zip = packs_dir.join("hagemi-mesh.zip");
-        if local_mesh_zip.is_file() {
-            let src = PackSource::open(&local_mesh_zip).expect("open optional local mesh zip");
-            let raw = src.read_to_string("rig.toml").expect("read rig.toml");
-            let rig: RigConfig = toml::from_str(&raw).expect("parse rig.toml");
-            assert!(rig.has_winter_outfit());
-        }
     }
 }

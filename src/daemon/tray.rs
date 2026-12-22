@@ -13,6 +13,7 @@ pub enum TrayAction {
     ToggleVisible,
     ToggleAlwaysOnTop,
     SetHudMode(HudDisplayMode),
+    ToggleMuteBubbles,
     TogglePerch,
     ToggleFollowActive,
     ToggleAutonomousPlay,
@@ -52,6 +53,7 @@ pub struct TrayHandle {
     lang_items: [(LangSetting, MenuItem); 3],
     item_vis: MenuItem,
     chk_top: CheckMenuItem,
+    chk_mute_bubbles: CheckMenuItem,
     chk_perch: CheckMenuItem,
     chk_follow: CheckMenuItem,
     chk_stay_put: CheckMenuItem,
@@ -83,6 +85,7 @@ impl TrayHandle {
     pub fn sync_config_checks(&self, config: &AppConfig, lang: Lang) {
         self.chk_top.set_checked(config.always_on_top);
         self.sync_hud_menu(config, lang);
+        self.chk_mute_bubbles.set_checked(config.mute_bubbles);
         self.chk_perch.set_checked(config.enable_window_perch);
         self.chk_follow.set_checked(config.follow_active_window);
         self.chk_stay_put.set_checked(!config.autonomous_idle_play);
@@ -190,6 +193,7 @@ impl TrayHandle {
         self.chk_top.set_text(s.always_on_top);
         self.hud_submenu.set_text(s.hud_submenu);
         self.sync_hud_menu(config, lang);
+        self.chk_mute_bubbles.set_text(s.mute_bubbles);
         self.chk_perch.set_text(s.perch);
         self.chk_follow.set_text(s.follow_active);
         self.chk_stay_put.set_text(s.stay_put);
@@ -220,6 +224,7 @@ pub fn init_tray(
     let id_hud_always = MenuId::new("hud:always");
     let id_hud_hover = MenuId::new("hud:hover");
     let id_hud_hidden = MenuId::new("hud:hidden");
+    let id_mute_bubbles = MenuId::new("toggle_mute_bubbles");
     let id_perch = MenuId::new("toggle_perch");
     let id_follow = MenuId::new("toggle_follow");
     let id_auto_play = MenuId::new("toggle_autonomous_play");
@@ -407,6 +412,13 @@ pub fn init_tray(
         (HudDisplayMode::Hover, mi_hud_hover),
         (HudDisplayMode::Hidden, mi_hud_hidden),
     ];
+    let chk_mute_bubbles = CheckMenuItem::with_id(
+        id_mute_bubbles.clone(),
+        s.mute_bubbles,
+        true,
+        config.mute_bubbles,
+        None,
+    );
     let chk_perch = CheckMenuItem::with_id(
         id_perch.clone(),
         s.perch,
@@ -440,6 +452,7 @@ pub fn init_tray(
     let _ = menu.append(&item_vis);
     let _ = menu.append(&chk_top);
     let _ = menu.append(&hud_submenu);
+    let _ = menu.append(&chk_mute_bubbles);
     let _ = menu.append(&chk_perch);
     let _ = menu.append(&chk_follow);
     let _ = menu.append(&chk_stay_put);
@@ -473,6 +486,8 @@ pub fn init_tray(
             Some(TrayAction::SetHudMode(HudDisplayMode::Hover))
         } else if ev.id == id_hud_hidden {
             Some(TrayAction::SetHudMode(HudDisplayMode::Hidden))
+        } else if ev.id == id_mute_bubbles {
+            Some(TrayAction::ToggleMuteBubbles)
         } else if ev.id == id_perch {
             Some(TrayAction::TogglePerch)
         } else if ev.id == id_follow {
@@ -536,6 +551,7 @@ pub fn init_tray(
         lang_items,
         item_vis,
         chk_top,
+        chk_mute_bubbles,
         chk_perch,
         chk_follow,
         chk_stay_put,

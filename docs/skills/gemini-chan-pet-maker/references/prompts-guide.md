@@ -113,3 +113,35 @@ Check visually: 2.0–2.2 head ratio? Accurate hair/hat/eyes? No uncanny adult t
 > Top-Right: finished checkmark badge (gold/crimson check).
 > Bottom-Left: waiting hourglass/pause badge.
 > Bottom-Right: leave pure `#00FF00` empty."
+
+---
+
+## 10. Optional Extended Assets (v2/v3 Polish)
+
+### 10A. Extended Expressions (`2x2`, pass `expressions/smile.png`)
+> "4 chibi HEAD-AND-BANGS ONLY expression plates on pure flat `#00FF00` neon green in a 2x2 grid, matching the exact scale, zero head tilt, chin contour, and headless/neckless framing of the reference (NO hat, NO neck, NO text):
+> Top-Left (`blink`): peaceful closed downward-curved anime eyelids with soft smile.
+> Top-Right (`dizzy`): spiral dizzy eyes + wavy open 'o' mouth.
+> Bottom-Left (`redhot`): flushed bright rosy face + clenched fiery angry eyes + puffing cheek.
+> Bottom-Right (`coaxed`): softened shy teary-happy half-smile looking forgiven."
+
+### 10B. Extended Tool Props (`2x2`)
+> "4 cute hand-drawn prop icons matching [CHARACTER_STYLE] on pure flat `#00FF00` neon green, zero text, zero green paint:
+> Top-Left (`paintbrush`): ornate glowing digital paintbrush/stylus.
+> Top-Right (`terminal`): miniature rounded holographic dark terminal window icon with amber/blue prompt chevron.
+> Bottom-Left (`beacon`): floating mini star-bell/signal lantern for subagent delegation.
+> Bottom-Right: leave pure `#00FF00` empty."
+
+### 10C. Window-Side Cling & Peek Sheet (`2x2`, pass Concept Sheet)
+> "4 chibi window-edge peeking poses on pure flat `#00FF00` neon green in a 2x2 grid (wide gutters, zero text, zero shadows, NO green inside art). Each pose is cropped flush against a perfectly straight vertical invisible window border where the character's two hands grip the edge:
+> Top-Left (`side_peek_left`): flat vertical clinging edge on RIGHT, body/head peeking LEFT, shy pout.
+> Top-Right (`side_peek_right`): flat vertical clinging edge on LEFT, body/head peeking RIGHT, shy pout.
+> Bottom-Left (`side_peek_found_left`): flat vertical clinging edge on RIGHT, startled happy waving peeking LEFT.
+> Bottom-Right (`side_peek_found_right`): flat vertical clinging edge on LEFT, startled happy waving peeking RIGHT."
+
+### 10D. Side-Peek Blink Edit (Single-image edits, pass `side_peek_left.png` / `side_peek_right.png`)
+> "Edit the attached reference image by changing ONLY the two open eyes into gently closed downward-curved blinking anime eyelids matching her lash style and rosy cheeks. Keep EVERY other detail (hair, hands, outfit, straight flat clinging edge, framing, scale) IDENTICAL on pure flat `#00FF00` neon green."
+*After generation, composite ONLY the eyes onto the base sprite using `gemini-chan.exe blend-blink`.*
+
+### 10E. Farewell Pose (`1:1`, pass Concept Sheet)
+> "Single full-body chibi farewell pose of [CHARACTER_NAME] smiling warmly and waving goodbye with one hand raised, matching exact concept proportions and outfit, on pure flat `#00FF00` neon green (zero text, zero shadows, NO green inside art)."
