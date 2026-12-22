@@ -1,6 +1,6 @@
 pub mod tray;
 
-use crate::config::AppConfig;
+use crate::config::{AppConfig, HudDisplayMode, OutfitSetting};
 use crate::daemon::tray::{TrayAction, TrayHandle, init_tray};
 use crate::dialogue::DialogueEngine;
 use crate::hook::{HookEventKind, HookPayload};
@@ -8,22 +8,31 @@ use crate::i18n::{self, LangSetting};
 use crate::ipc::server::{PipeServerGuard, start_pipe_server};
 use crate::pack_source::PackSource;
 use crate::platform::{
-    DesktopPlatform, IdlePlaySpot, IdlePlaySpotKind, PerchTarget, ScreenRect, default_platform,
+    DesktopPlatform, IdlePlaySpot, IdlePlaySpotKind, PerchTarget, ScreenRect, SideEdge,
+    SidePerchTarget, default_platform,
 };
-use crate::puppet::controller::{MotionStyle, ParticleKind, PuppetController, WorkVariant};
+use crate::puppet::controller::{
+    CutoutMoodInput, MotionStyle, ParticleKind, PuppetController, WorkVariant,
+};
+use crate::puppet::mesh_rig::MeshBehaviorInput;
 use crate::puppet::{PET_ANCHOR_X, PET_SEAT_Y, PetHitZone, PuppetAssets, WINDOW_H, WINDOW_W};
 use crate::render::overlay_ui::{
-    HUD_W, OverlayUiRasterizer, QuickAction, RectF, UiLayoutRects, compute_bubble_rect,
+    HUD_W, OverlayUiRasterizer, QuickAction, RectF, UiLayoutRects, UiSide, compute_bubble_rect,
     compute_ui_layout,
 };
 use crate::render::{FrameOverlayState, WgpuRenderer};
 use crate::rig_schema::{discover_packs_in, load_pack_manifest};
-use crate::state::{Expression, FactAggregator, PetActivity, PetPosture};
+use crate::state::{
+    Expression, FactAggregator, PetActivity, PetPosture, festival_for, is_friday_evening,
+    is_winter_season, time_slot_for,
+};
+use chrono::{Local, Timelike};
 use crate::telemetry::quota::{QuotaStatus, QuotaTracker};
 use crate::telemetry::transcript::{TranscriptEvent, TranscriptTracker, scan_brain_sessions};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use rand::Rng;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -45,10 +54,102 @@ pub enum AppEvent {
     TrayMenu(TrayAction),
 }
 
-struct BubbleState {
+struct QueuedBubble {
     text: String,
-    expires_at: Instant,
+    secs: Option<u64>,
+    expr: Option<Expression>,
+}
+
+struct BubbleState {
+    full_text: String,
+    total_chars: usize,
+    shown_chars: usize,
+    char_timer: f32,
+    char_interval: f32,
+    hold_secs: f32,
+    finished_at: Option<Instant>,
+    paused_elapsed: f32,
     shown_at: Instant,
+}
+
+impl BubbleState {
+    fn new(text: String, override_secs: Option<u64>, now: Instant) -> Self {
+        let total_chars = text.chars().count();
+        let has_cjk = text
+            .chars()
+            .any(|c| ('\u{3040}'..='\u{9FFF}').contains(&c));
+        let char_interval = if has_cjk { 0.036 } else { 0.018 };
+        let hold_secs = override_secs
+            .map(|s| s as f32)
+            .unwrap_or_else(|| {
+                (2.8 + total_chars as f32 * if has_cjk { 0.095 } else { 0.042 }).clamp(3.4, 9.5)
+            });
+        Self {
+            full_text: text,
+            total_chars,
+            shown_chars: 0,
+            char_timer: 0.0,
+            char_interval,
+            hold_secs,
+            finished_at: if total_chars == 0 { Some(now) } else { None },
+            paused_elapsed: 0.0,
+            shown_at: now,
+        }
+    }
+
+    fn remaining_secs(&self) -> f32 {
+        if self.is_typing() {
+            f32::INFINITY
+        } else {
+            (self.hold_secs - self.paused_elapsed).max(0.0)
+        }
+    }
+
+    fn is_typing(&self) -> bool {
+        self.shown_chars < self.total_chars
+    }
+
+    fn visible_slice(&self) -> &str {
+        if self.shown_chars >= self.total_chars {
+            return &self.full_text;
+        }
+        let end = self
+            .full_text
+            .char_indices()
+            .nth(self.shown_chars)
+            .map(|(idx, _)| idx)
+            .unwrap_or(self.full_text.len());
+        &self.full_text[..end]
+    }
+
+    fn advance(&mut self, dt: f32, now: Instant, hovered: bool) -> bool {
+        if self.shown_chars < self.total_chars {
+            self.char_timer += dt;
+            while self.char_timer >= self.char_interval && self.shown_chars < self.total_chars {
+                self.char_timer -= self.char_interval;
+                self.shown_chars += 1;
+            }
+            if self.shown_chars >= self.total_chars {
+                self.finished_at = Some(now);
+            }
+            false
+        } else if hovered {
+            false
+        } else {
+            self.paused_elapsed += dt;
+            self.paused_elapsed >= self.hold_secs
+        }
+    }
+
+    fn alpha(&self, now: Instant) -> f32 {
+        let age = now.duration_since(self.shown_at).as_secs_f32();
+        let rem = if self.is_typing() {
+            1.0
+        } else {
+            (self.hold_secs - self.paused_elapsed).max(0.0)
+        };
+        (age / 0.16).min(1.0).min((rem / 0.4).min(1.0))
+    }
 }
 
 struct IdlePlayState {
@@ -250,6 +351,7 @@ struct DaemonApp {
     hud_expanded: bool,
     hovered_action: Option<QuickAction>,
     bubble: Option<BubbleState>,
+    bubble_queue: VecDeque<QueuedBubble>,
     last_layout: UiLayoutRects,
     hud_visual_pos: Option<[f32; 2]>,
     hud_animating: bool,
@@ -271,28 +373,56 @@ struct DaemonApp {
     drag_moved: bool,
     drag_announced: bool,
     drag_perch_preview: Option<(PerchTarget, bool)>,
+    drag_side_preview: Option<(SidePerchTarget, bool)>,
     pressed_zone: PetHitZone,
     drag_start_cursor: [i32; 2],
     drag_start_win: [i32; 2],
     drag_last_cursor_x: i32,
+    drag_last_dir: i8,
+    drag_reversals: u32,
+    drag_shake_window_start: Instant,
     drag_vx: f32,
+
+    last_quota_tier: String,
+    last_ctx_high_alert: Instant,
+    last_long_run_alert: Instant,
+    last_long_session_alert: Instant,
+    last_friday_alert: Instant,
+    last_multi_session_alert: Instant,
+    last_ambient_quip: Instant,
+    last_pet_click_at: Instant,
+    last_click_was_body_poke: bool,
 
     perched_hwnd: Option<isize>,
     perch_rel_x: i32,
     perch_anchor_x: i32,
     last_perch_rect: Option<ScreenRect>,
+    side_peek_edge: Option<SideEdge>,
+    side_peek_rel_y: i32,
+    side_peek_cursor_near: bool,
+    last_side_peek_found_at: Instant,
+    last_side_peek_idle_at: Instant,
     shake_energy: f32,
     shake_cooldown_until: Instant,
 
     stroll_target_x: Option<f32>,
     stroll_rel_x_f: f32,
     stroll_dir: i32,
+    stroll_sprint: bool,
     stroll_next_at: Instant,
+    bonk_recoil_remaining: f32,
+    bonk_recoil_dir: f32,
+
+    leaving_started_at: Option<Instant>,
 
     idle_play: Option<IdlePlayState>,
     next_idle_play_at: Instant,
     idle_play_seq: usize,
     hud_tinker: Option<HudTinkerState>,
+    hud_alpha: f32,
+    hud_hover_enter_at: Option<Instant>,
+    hud_hover_last_inside_at: Option<Instant>,
+    hud_hover_shown: bool,
     work_variant_clock: f32,
     work_variant_idx: usize,
     last_announced_session_title: String,
@@ -319,7 +449,8 @@ impl DaemonApp {
     ) -> Self {
         let puppet = PuppetController::new(&assets);
         let mut agg = FactAggregator::new();
-        agg.hud_hidden = !config.show_rings;
+        let initial_hud_mode = config.resolved_hud_mode();
+        agg.hud_hidden = initial_hud_mode == HudDisplayMode::Hidden;
         agg.update_metrics(&transcript.metrics);
         let initial_session_title = transcript.metrics.session_title.clone();
         let quota = QuotaTracker::new(config.agy_bin.clone());
@@ -338,6 +469,7 @@ impl DaemonApp {
             false,
             None,
             [0.0, 0.0],
+            None,
         );
 
         Self {
@@ -364,6 +496,7 @@ impl DaemonApp {
             hud_expanded: false,
             hovered_action: None,
             bubble: None,
+            bubble_queue: VecDeque::new(),
             last_layout,
             hud_visual_pos: None,
             hud_animating: false,
@@ -384,25 +517,55 @@ impl DaemonApp {
             drag_moved: false,
             drag_announced: false,
             drag_perch_preview: None,
+            drag_side_preview: None,
             pressed_zone: PetHitZone::None,
             drag_start_cursor: [0, 0],
             drag_start_win: [0, 0],
             drag_last_cursor_x: 0,
+            drag_last_dir: 0,
+            drag_reversals: 0,
+            drag_shake_window_start: now,
             drag_vx: 0.0,
+            last_quota_tier: "unknown".into(),
+            last_ctx_high_alert: now - Duration::from_secs(3600),
+            last_long_run_alert: now - Duration::from_secs(3600),
+            last_long_session_alert: now - Duration::from_secs(7200),
+            last_friday_alert: now - Duration::from_secs(86400),
+            last_multi_session_alert: now - Duration::from_secs(3600),
+            last_ambient_quip: now,
+            last_pet_click_at: now - Duration::from_secs(60),
+            last_click_was_body_poke: false,
             perched_hwnd: None,
             perch_rel_x: 120,
             perch_anchor_x: 120,
             last_perch_rect: None,
+            side_peek_edge: None,
+            side_peek_rel_y: 160,
+            side_peek_cursor_near: false,
+            last_side_peek_found_at: now - Duration::from_secs(30),
+            last_side_peek_idle_at: now,
             shake_energy: 0.0,
             shake_cooldown_until: now,
             stroll_target_x: None,
             stroll_rel_x_f: 120.0,
             stroll_dir: 1,
+            stroll_sprint: false,
             stroll_next_at: now + Duration::from_secs(36),
+            bonk_recoil_remaining: 0.0,
+            bonk_recoil_dir: 0.0,
+            leaving_started_at: None,
             idle_play: None,
             next_idle_play_at: now + Duration::from_secs(34),
             idle_play_seq: 0,
             hud_tinker: None,
+            hud_alpha: if initial_hud_mode == HudDisplayMode::Always {
+                1.0
+            } else {
+                0.0
+            },
+            hud_hover_enter_at: None,
+            hud_hover_last_inside_at: None,
+            hud_hover_shown: false,
             work_variant_clock: 0.0,
             work_variant_idx: 0,
             last_announced_session_title: initial_session_title,
@@ -450,8 +613,126 @@ impl DaemonApp {
         b
     }
 
+    fn side_peek_outside(&self) -> Option<UiSide> {
+        match self.agg.posture {
+            PetPosture::SidePeekLeft => Some(UiSide::Left),
+            PetPosture::SidePeekRight => Some(UiSide::Right),
+            _ => None,
+        }
+    }
+
+    fn side_peek_screen_bounds(
+        anchor_sx: i32,
+        mid_sy: i32,
+        side: SideEdge,
+        sf: f32,
+    ) -> ScreenRect {
+        let out_w = (132.0 * sf).round() as i32;
+        let in_pad = (6.0 * sf).round() as i32;
+        let (left, right) = match side {
+            SideEdge::Left => (anchor_sx - out_w, anchor_sx + in_pad),
+            SideEdge::Right => (anchor_sx - in_pad, anchor_sx + out_w),
+        };
+        ScreenRect {
+            left,
+            top: mid_sy - (122.0 * sf).round() as i32,
+            right,
+            bottom: mid_sy + (112.0 * sf).round() as i32,
+        }
+    }
+
+    fn side_peek_overlay_bounds(
+        anchor_sx: i32,
+        mid_sy: i32,
+        side: SideEdge,
+        win_x: i32,
+        win_y: i32,
+        sf: f32,
+        hud_rect: Option<RectF>,
+    ) -> ScreenRect {
+        let mut b = Self::side_peek_screen_bounds(anchor_sx, mid_sy, side, sf);
+        if let Some(hr) = hud_rect {
+            b.left = b.left.min(win_x + (hr.x * sf).floor() as i32);
+            b.top = b.top.min(win_y + (hr.y * sf).floor() as i32);
+            b.right = b.right.max(win_x + ((hr.x + hr.w) * sf).ceil() as i32);
+            b.bottom = b.bottom.max(win_y + ((hr.y + hr.h) * sf).ceil() as i32);
+        }
+        b
+    }
+
+    fn clamp_side_peek_anchor_y_with(
+        platform: &dyn DesktopPlatform,
+        rect: ScreenRect,
+        desired_sy: i32,
+        sf: f32,
+    ) -> (i32, i32) {
+        let wa =
+            platform.monitor_work_area_for_point((rect.left + rect.right) / 2, desired_sy);
+        let win_min = rect.top + 70;
+        let win_max = (rect.bottom - 70).max(win_min);
+        let mon_min = wa.top + (130.0 * sf).round() as i32;
+        let mon_max = (wa.bottom - (115.0 * sf).round() as i32).max(mon_min);
+        let min_y = win_min.max(mon_min);
+        let max_y = win_max.min(mon_max);
+        let anchor_sy = if min_y <= max_y {
+            desired_sy.clamp(min_y, max_y)
+        } else {
+            desired_sy.clamp(win_min, win_max)
+        };
+        let rel_y = (anchor_sy - rect.top).clamp(70, (rect.height() - 70).max(70));
+        (anchor_sy, rel_y)
+    }
+
+    fn clamp_side_peek_anchor_y(
+        &self,
+        rect: ScreenRect,
+        desired_sy: i32,
+        sf: f32,
+    ) -> (i32, i32) {
+        Self::clamp_side_peek_anchor_y_with(self.platform.as_ref(), rect, desired_sy, sf)
+    }
+
+    fn hud_target_alpha(&self) -> f32 {
+        if self.menu_open && self.agg.is_side_peeking() {
+            return 0.0;
+        }
+        match self.config.resolved_hud_mode() {
+            HudDisplayMode::Always => 1.0,
+            HudDisplayMode::Hidden => {
+                if self.hud_tinker.is_some() {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            HudDisplayMode::Hover => {
+                if self.hud_hover_shown || self.hud_tinker.is_some() {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+        }
+    }
+
+    fn set_hud_mode(&mut self, mode: HudDisplayMode) {
+        let lang = self.config.resolved_lang();
+        self.config.set_hud_mode(mode);
+        self.agg.hud_hidden = mode == HudDisplayMode::Hidden;
+        self.hud_hover_enter_at = None;
+        self.hud_hover_last_inside_at = None;
+        self.hud_hover_shown = false;
+        let _ = self.config.save();
+        self._tray.sync_config_checks(&self.config, lang);
+        self.speak_or_fallback(
+            "HudModeChanged",
+            i18n::fallback_hud_mode(mode, lang),
+            4,
+        );
+    }
+
     fn active_hud_rect(&self) -> Option<RectF> {
-        (self.config.show_rings && self.ui_raster.cached_hud().is_some())
+        (self.hud_alpha > 0.25 && self.ui_raster.cached_hud().is_some())
             .then_some(self.last_layout.hud_rect)
     }
 
@@ -492,7 +773,13 @@ impl DaemonApp {
         {
             return Duration::from_millis(250);
         }
-        if (self.drag_active && self.drag_moved) || self.window_fall.is_some() {
+        if (self.drag_active && self.drag_moved)
+            || self.window_fall.is_some()
+            || self.leaving_started_at.is_some()
+            || self.bonk_recoil_remaining > 0.0
+            || self.bubble.as_ref().is_some_and(|b| b.is_typing())
+            || (self.hud_alpha - self.hud_target_alpha()).abs() > 0.01
+        {
             return Duration::from_millis(16);
         }
         let gliding = matches!(
@@ -504,6 +791,7 @@ impl DaemonApp {
             || self.hud_tinker.is_some()
             || self.agg.activity == PetActivity::Strolling
             || self.drag_perch_preview.is_some()
+            || (self.hud_hover_enter_at.is_some() && !self.hud_hover_shown)
         {
             return Duration::from_millis(22);
         }
@@ -517,7 +805,7 @@ impl DaemonApp {
             .as_ref()
             .map(|b| {
                 now.duration_since(b.shown_at) < Duration::from_millis(220)
-                    || b.expires_at.saturating_duration_since(now) < Duration::from_millis(450)
+                    || b.remaining_secs() < 0.45
             })
             .unwrap_or(false);
         if self.agg.is_sleeping()
@@ -608,6 +896,48 @@ impl DaemonApp {
         }
     }
 
+    fn is_winter_outfit(&self) -> bool {
+        if !self.assets.rig.has_winter_outfit() {
+            return false;
+        }
+        match self.config.outfit_for_pack(&self.config.active_pack) {
+            OutfitSetting::Winter => true,
+            OutfitSetting::Default => false,
+            OutfitSetting::Auto => is_winter_season(Local::now().date_naive()),
+        }
+    }
+
+    fn trigger_greeting_pose(&mut self) {
+        let now_local = Local::now();
+        if let Some(fest) = festival_for(now_local.date_naive()) {
+            self.puppet.trigger_mesh_override(fest, 5.2, Some("hop"));
+        } else {
+            let slot = time_slot_for(now_local.hour());
+            let pose = match slot {
+                "morning" => "greet_morning",
+                "noon" => "greet_noon",
+                "afternoon" => "greet_afternoon",
+                "evening" => "greet_evening",
+                "dawn" => "greet_dawn",
+                _ => "greet_night",
+            };
+            self.puppet.trigger_mesh_override(pose, 4.6, Some("hop"));
+        }
+    }
+
+    fn trigger_poke_feedback(&mut self) {
+        let ev = self.agg.record_poke();
+        self.puppet.trigger_cutout_poke(ev);
+        match ev {
+            "PokeSurprised" => self.puppet.trigger_mesh_override("surprised", 2.0, Some("gasp")),
+            "PokeAnnoyed" => self.puppet.trigger_mesh_override("annoyed", 2.8, Some("recoil")),
+            "PokePuffed" => self.puppet.trigger_mesh_override("puffed", 3.6, Some("squish")),
+            "PokeRedhot" => self.puppet.trigger_mesh_override("redhot", 4.5, Some("shiver")),
+            _ => self.puppet.trigger_mesh_override("sulk", 4.0, None),
+        }
+        self.speak(ev, true);
+    }
+
     fn speak(&mut self, event_kind: &str, force_user: bool) {
         self.speak_with_duration(event_kind, force_user, 7, false);
     }
@@ -616,6 +946,44 @@ impl DaemonApp {
         if !self.speak_with_duration(event_kind, true, secs, true) {
             self.show_custom_bubble(fallback_text, secs);
         }
+    }
+
+    fn begin_farewell(&mut self) {
+        if self.leaving_started_at.is_some() {
+            return;
+        }
+        let now = Instant::now();
+        self.leaving_started_at = Some(now);
+        self.menu_open = false;
+        self.drag_active = false;
+        self.drag_moved = false;
+        self.drag_perch_preview = None;
+        self.drag_side_preview = None;
+        self.cancel_idle_play(now);
+        self.bubble_queue.clear();
+        self.agg.activity = PetActivity::Happy;
+        self.agg.expression = Expression::WinkLaugh;
+        self.puppet.trigger_mesh_override("bye", 1.5, Some("leave"));
+        self.puppet.trigger_cutout_farewell();
+        let lang = self.config.resolved_lang();
+        self.speak_or_fallback("AppQuit", i18n::fallback_farewell(lang), 2);
+        self.bump_redraw_now();
+    }
+
+    fn trigger_run_wall_bonk(&mut self, dir: f32) {
+        let now = Instant::now();
+        self.stroll_sprint = false;
+        self.stroll_target_x = None;
+        self.bonk_recoil_remaining = 0.24;
+        self.bonk_recoil_dir = -dir;
+        self.agg.activity = PetActivity::ErrorShock;
+        self.agg.expression = Expression::Dizzy;
+        self.agg.activity_until = Some(now + Duration::from_secs(3));
+        self.agg.last_activity = now;
+        self.puppet.trigger_cutout_shaken();
+        self.puppet.trigger_bounce(2.6);
+        self.puppet.trigger_mesh_override("oops", 2.4, Some("squish"));
+        self.speak("RunWallBonk", false);
     }
 
     fn speak_with_duration(
@@ -631,19 +999,26 @@ impl DaemonApp {
         let bag = self.agg.snapshot(event_kind);
         if let Some(utt) = self.dialogue.generate(&bag, force_user) {
             tracing::debug!("spoke [{}]: {}", utt.topic, utt.text);
-            if let Some(expr) = utt.expression {
-                if self.agg.posture != PetPosture::Dragged
-                    && self.agg.activity != PetActivity::Sleeping
-                {
-                    self.agg.expression = expr;
-                }
-            }
             let now = Instant::now();
-            self.bubble = Some(BubbleState {
-                text: utt.text,
-                shown_at: now,
-                expires_at: now + Duration::from_secs(secs),
-            });
+            if force_user || self.bubble.is_none() {
+                if let Some(expr) = utt.expression {
+                    if self.agg.posture != PetPosture::Dragged
+                        && self.agg.activity != PetActivity::Sleeping
+                    {
+                        self.agg.expression = expr;
+                    }
+                }
+                self.bubble = Some(BubbleState::new(utt.text, Some(secs), now));
+            } else {
+                if self.bubble_queue.len() >= 2 {
+                    self.bubble_queue.pop_front();
+                }
+                self.bubble_queue.push_back(QueuedBubble {
+                    text: utt.text,
+                    secs: Some(secs),
+                    expr: utt.expression,
+                });
+            }
             true
         } else {
             false
@@ -652,11 +1027,7 @@ impl DaemonApp {
 
     fn show_custom_bubble(&mut self, text: impl Into<String>, secs: u64) {
         let now = Instant::now();
-        self.bubble = Some(BubbleState {
-            text: text.into(),
-            shown_at: now,
-            expires_at: now + Duration::from_secs(secs),
-        });
+        self.bubble = Some(BubbleState::new(text.into(), Some(secs), now));
     }
 
     fn corner_rest_pos(&self, use_cursor_monitor: bool) -> Option<[i32; 2]> {
@@ -696,6 +1067,8 @@ impl DaemonApp {
         }
         self.perched_hwnd = None;
         self.last_perch_rect = None;
+        self.side_peek_edge = None;
+        self.side_peek_cursor_near = false;
         self.platform
             .set_always_on_top(self.self_hwnd, self.config.always_on_top);
 
@@ -711,6 +1084,8 @@ impl DaemonApp {
         self.stroll_target_x = None;
         self.perched_hwnd = None;
         self.last_perch_rect = None;
+        self.side_peek_edge = None;
+        self.side_peek_cursor_near = false;
         self.platform
             .set_always_on_top(self.self_hwnd, self.config.always_on_top);
 
@@ -777,6 +1152,61 @@ impl DaemonApp {
         let now = Instant::now();
         for ev in events {
             match ev {
+                TranscriptEvent::ModelFamilyChanged { prev, next } => {
+                    self.agg.model_family = next.clone();
+                    if next == "claude" && prev != "claude" {
+                        self.puppet.trigger_mesh_override("puffed", 3.4, Some("shake"));
+                        self.speak("ModelRivalClaude", false);
+                    } else if next == "gpt" && prev != "gpt" {
+                        self.puppet.trigger_mesh_override("puffed", 3.4, Some("shake"));
+                        self.speak("ModelRivalGpt", false);
+                    } else if next == "gemini" && matches!(prev.as_str(), "claude" | "gpt") {
+                        self.puppet.trigger_mesh_override("happy", 2.8, Some("bounce"));
+                        self.speak("ModelBackGemini", false);
+                    }
+                }
+                TranscriptEvent::ContextCompacted => {
+                    self.agg.tool_category = "compacting".into();
+                    self.agg.mark_live_agy_state(true, false, false);
+                    self.puppet.trigger_mesh_override("compacting", 5.2, Some("squish"));
+                    if !self.config.mute_bubbles {
+                        self.last_live_broadcast = now;
+                        self.speak("ContextCompact", true);
+                    }
+                }
+                TranscriptEvent::SubagentLaunched { count, .. } => {
+                    self.agg.subagent_count = count;
+                    self.agg.tool_category = "delegating".into();
+                    self.agg.mark_live_agy_state(true, false, false);
+                    if count >= 2 {
+                        self.puppet.trigger_mesh_override("proud", 2.8, Some("bounce"));
+                        if !self.config.mute_bubbles
+                            && now.duration_since(self.last_live_broadcast) >= Duration::from_secs(8)
+                        {
+                            self.last_live_broadcast = now;
+                            self.speak("SubagentMany", false);
+                        }
+                    } else {
+                        self.puppet.trigger_mesh_override("delegating", 2.6, Some("hop"));
+                        if !self.config.mute_bubbles
+                            && now.duration_since(self.last_live_broadcast) >= Duration::from_secs(8)
+                        {
+                            self.last_live_broadcast = now;
+                            self.speak("SubagentStart", false);
+                        }
+                    }
+                }
+                TranscriptEvent::DrawingStarted => {
+                    self.agg.tool_category = "drawing".into();
+                    self.agg.mark_live_agy_state(true, false, false);
+                    self.puppet.trigger_mesh_override("drawing", 4.0, Some("tailSwish"));
+                    if !self.config.mute_bubbles
+                        && now.duration_since(self.last_live_broadcast) >= Duration::from_secs(8)
+                    {
+                        self.last_live_broadcast = now;
+                        self.speak("ToolDrawing", false);
+                    }
+                }
                 TranscriptEvent::SessionSwitched { title } => {
                     self.agg.session_title = title.clone();
                     self.last_announced_session_title = title;
@@ -882,14 +1312,21 @@ impl DaemonApp {
                     self.agg.record_transcript_file(&tool_name, &file_path);
                     self.agg.mark_live_agy_state(true, false, false);
                 }
-                TranscriptEvent::TurnCompleted => {
+                TranscriptEvent::TurnCompleted { tool_count } => {
+                    self.agg.turn_tool_count = tool_count;
                     self.agg.mark_live_agy_state(false, false, true);
                     if now.duration_since(self.last_stop_hook_at) > Duration::from_secs(4)
                         && now.duration_since(self.last_live_broadcast) >= Duration::from_secs(6)
                     {
                         self.last_live_broadcast = now;
-                        self.puppet.trigger_soft_bounce(-1.6);
-                        self.speak("AgyTurnDone", false);
+                        if tool_count >= 6 {
+                            self.puppet.trigger_mesh_override("proud", 3.6, Some("spin"));
+                            self.speak("TurnDoneBig", false);
+                        } else {
+                            self.puppet.trigger_mesh_override("happy", 2.6, Some("hop"));
+                            self.puppet.trigger_soft_bounce(-1.6);
+                            self.speak("AgyTurnDone", false);
+                        }
                         let proxy = self.proxy.clone();
                         self.quota.maybe_refresh(false, move |q| {
                             let _ = proxy.send_event(AppEvent::QuotaUpdated(q));
@@ -979,7 +1416,7 @@ impl DaemonApp {
     fn toggle_stay_put(&mut self) {
         self.config.autonomous_idle_play = !self.config.autonomous_idle_play;
         let _ = self.config.save();
-        self._tray.sync_config_checks(&self.config);
+        self._tray.sync_config_checks(&self.config, self.config.resolved_lang());
         if !self.config.autonomous_idle_play {
             let cancel_remote = matches!(
                 self.idle_play.as_ref().map(|p| &p.phase),
@@ -1032,10 +1469,8 @@ impl DaemonApp {
                 }
             }
             QuickAction::ToggleRings => {
-                self.config.show_rings = !self.config.show_rings;
-                self.agg.hud_hidden = !self.config.show_rings;
-                let _ = self.config.save();
-                self._tray.sync_config_checks(&self.config);
+                let next = self.config.resolved_hud_mode().next();
+                self.set_hud_mode(next);
             }
             QuickAction::ToggleSleep => {
                 self.menu_open = false;
@@ -1045,6 +1480,17 @@ impl DaemonApp {
                     self.puppet.trigger_bounce(-1.8);
                 }
                 self.speak(&ev, true);
+            }
+            QuickAction::SaySomething => {
+                self.menu_open = false;
+                self.cancel_idle_play(Instant::now());
+                self.agg.last_activity = Instant::now();
+                self.puppet.trigger_mesh_override("gift", 1.8, Some("hop"));
+                self.puppet.trigger_bounce(-1.8);
+                self.speak("UserClick", true);
+            }
+            QuickAction::QuitApp => {
+                self.begin_farewell();
             }
         }
     }
@@ -1082,6 +1528,7 @@ impl DaemonApp {
                 let _ = self.config.save();
 
                 if let Some(r) = &mut self.renderer {
+                    r.clear_mesh_textures();
                     r.upload_character_pack(&new_assets.textures);
                 }
                 new_assets.release_cpu_rgba();
@@ -1111,14 +1558,15 @@ impl DaemonApp {
                 self._tray.update_pack_identity(
                     &pack_source,
                     pack_icon_rel,
-                    &self.config.active_pack,
+                    &self.config,
                     &display_name,
                     lang,
                 );
-                self._tray.sync_config_checks(&self.config);
+                self._tray.sync_config_checks(&self.config, lang);
                 self.menu_open = false;
                 self.cancel_idle_play(Instant::now());
                 self.bubble = None;
+                self.trigger_greeting_pose();
                 self.puppet.trigger_bounce(-1.6);
                 self.speak("SessionStart", true);
                 if self.bubble.is_none() {
@@ -1156,8 +1604,8 @@ impl DaemonApp {
             }
         }
         self._tray
-            .apply_language(lang, setting, &self.config.active_pack, &display_name);
-        self._tray.sync_config_checks(&self.config);
+            .apply_language(lang, setting, &self.config, &display_name);
+        self._tray.sync_config_checks(&self.config, lang);
         self.menu_open = false;
         self.bubble = None;
         self.puppet.trigger_bounce(-1.4);
@@ -1168,7 +1616,7 @@ impl DaemonApp {
         );
     }
 
-    fn handle_tray_action(&mut self, action: TrayAction, event_loop: &ActiveEventLoop) {
+    fn handle_tray_action(&mut self, action: TrayAction, _event_loop: &ActiveEventLoop) {
         let lang = self.config.resolved_lang();
         match action {
             TrayAction::ToggleVisible => {
@@ -1180,7 +1628,7 @@ impl DaemonApp {
             TrayAction::ToggleAlwaysOnTop => {
                 self.config.always_on_top = !self.config.always_on_top;
                 let _ = self.config.save();
-                self._tray.sync_config_checks(&self.config);
+                self._tray.sync_config_checks(&self.config, lang);
                 if !self.agg.is_perched() {
                     self.platform
                         .set_always_on_top(self.self_hwnd, self.config.always_on_top);
@@ -1199,11 +1647,8 @@ impl DaemonApp {
                     );
                 }
             }
-            TrayAction::ToggleRings => {
-                self.config.show_rings = !self.config.show_rings;
-                self.agg.hud_hidden = !self.config.show_rings;
-                let _ = self.config.save();
-                self._tray.sync_config_checks(&self.config);
+            TrayAction::SetHudMode(mode) => {
+                self.set_hud_mode(mode);
             }
             TrayAction::TogglePerch => {
                 self.config.enable_window_perch = !self.config.enable_window_perch;
@@ -1211,7 +1656,7 @@ impl DaemonApp {
                     self.snap_to_corner(false);
                 }
                 let _ = self.config.save();
-                self._tray.sync_config_checks(&self.config);
+                self._tray.sync_config_checks(&self.config, lang);
                 if self.config.enable_window_perch {
                     self.speak_or_fallback(
                         "PerchOn",
@@ -1229,7 +1674,7 @@ impl DaemonApp {
             TrayAction::ToggleFollowActive => {
                 self.config.follow_active_window = !self.config.follow_active_window;
                 let _ = self.config.save();
-                self._tray.sync_config_checks(&self.config);
+                self._tray.sync_config_checks(&self.config, lang);
                 if self.config.follow_active_window {
                     self.speak_or_fallback(
                         "FollowActiveOn",
@@ -1275,10 +1720,11 @@ impl DaemonApp {
                 });
             }
             TrayAction::TriggerHudEasterEgg => {
-                if !self.config.show_rings {
-                    self.config.show_rings = true;
+                if self.config.resolved_hud_mode() == HudDisplayMode::Hidden {
+                    self.config.set_hud_mode(HudDisplayMode::Always);
                     self.agg.hud_hidden = false;
                     let _ = self.config.save();
+                    self._tray.sync_config_checks(&self.config, lang);
                 }
                 if self.agg.is_sleeping() {
                     self.agg.activity = PetActivity::Idle;
@@ -1293,11 +1739,27 @@ impl DaemonApp {
             TrayAction::SwitchPack(pack_id) => {
                 self.switch_pack(&pack_id);
             }
+            TrayAction::SwitchPackOutfit(pack_id, outfit) => {
+                self.config.set_outfit_for_pack(&pack_id, outfit);
+                let _ = self.config.save();
+                if self.config.active_pack != pack_id {
+                    self.switch_pack(&pack_id);
+                } else {
+                    self.agg.active_outfit = if self.is_winter_outfit() {
+                        "winter".into()
+                    } else {
+                        "default".into()
+                    };
+                    self._tray.sync_pack_menu(&self.config, lang);
+                    self.puppet.trigger_bounce(-1.5);
+                    self.show_custom_bubble(i18n::fallback_outfit_switched(outfit, lang), 4);
+                }
+            }
             TrayAction::SwitchLanguage(setting) => {
                 self.switch_language(setting);
             }
             TrayAction::Quit => {
-                event_loop.exit();
+                self.begin_farewell();
             }
         }
     }
@@ -1363,6 +1825,59 @@ impl DaemonApp {
             self.stroll_target_x = None;
         }
 
+        // Context-aware ambient state commentary (multi-session, high context, long run, long session, Friday evening, idle ponder)
+        if !self.config.mute_bubbles && !self.agg.is_sleeping() && self.bubble.is_none() {
+            let now_local = Local::now();
+            if self.agg.has_ctx_data
+                && self.agg.ctx_pct >= 0.75
+                && self.agg.activity == PetActivity::Working
+                && now.duration_since(self.last_ctx_high_alert) >= Duration::from_secs(1800)
+            {
+                self.last_ctx_high_alert = now;
+                self.puppet.trigger_mesh_override("oops", 2.2, Some("flop"));
+                self.speak("ContextHigh", false);
+            } else if self.agg.activity == PetActivity::Working
+                && self.agg.active_sessions >= 3
+                && now.duration_since(self.last_multi_session_alert) >= Duration::from_secs(600)
+            {
+                self.last_multi_session_alert = now;
+                self.speak("MultiSessionSwamped", false);
+            } else if self.agg.activity == PetActivity::Working
+                && self.agg.active_sessions == 2
+                && now.duration_since(self.last_multi_session_alert) >= Duration::from_secs(900)
+            {
+                self.last_multi_session_alert = now;
+                self.speak("MultiSessionBusy", false);
+            } else if self.agg.activity == PetActivity::Working
+                && self
+                    .agg
+                    .turn_started_at
+                    .is_some_and(|t| now.duration_since(t) >= Duration::from_secs(95))
+                && now.duration_since(self.last_long_run_alert) >= Duration::from_secs(480)
+            {
+                self.last_long_run_alert = now;
+                self.speak("LongRun", false);
+            } else if is_friday_evening(now_local.date_naive(), now_local.hour())
+                && now.duration_since(self.last_friday_alert) >= Duration::from_secs(21600)
+            {
+                self.last_friday_alert = now;
+                self.puppet.trigger_mesh_override("happy", 3.0, Some("hop"));
+                self.speak("FridayEvening", false);
+            } else if now.duration_since(self.agg.session_started_at) >= Duration::from_secs(5400)
+                && now.duration_since(self.last_long_session_alert) >= Duration::from_secs(5400)
+            {
+                self.last_long_session_alert = now;
+                self.puppet.trigger_mesh_override("stretch", 3.2, Some("pop"));
+                self.speak("LongSession", false);
+            } else if self.agg.activity == PetActivity::Idle
+                && now.duration_since(self.last_ambient_quip) >= Duration::from_secs(240)
+            {
+                self.last_ambient_quip = now;
+                self.puppet.trigger_mesh_override("hum", 4.5, Some("lookAround"));
+                self.speak("IdleTick", false);
+            }
+        }
+
         // Silent background quota refresh when idle (never speaks unprompted)
         if now.duration_since(self.idle_quip_timer) > Duration::from_secs(95) {
             self.idle_quip_timer = now;
@@ -1372,10 +1887,26 @@ impl DaemonApp {
             });
         }
 
-        // Expire speech bubble
-        if let Some(b) = &self.bubble {
-            if now >= b.expires_at {
+        // Typewriter reveal + hover-pause + queued speech bubbles
+        let bubble_hovered = self
+            .local_cursor_pos()
+            .zip(self.last_bubble_rect)
+            .is_some_and(|([lx, ly], r)| r.contains(lx, ly));
+        if let Some(b) = &mut self.bubble {
+            if b.advance(dt, now, bubble_hovered) {
                 self.bubble = None;
+            }
+        }
+        if self.bubble.is_none() {
+            if let Some(next) = self.bubble_queue.pop_front() {
+                if let Some(expr) = next.expr {
+                    if self.agg.posture != PetPosture::Dragged
+                        && self.agg.activity != PetActivity::Sleeping
+                    {
+                        self.agg.expression = expr;
+                    }
+                }
+                self.bubble = Some(BubbleState::new(next.text, next.secs, now));
             }
         }
 
@@ -1477,7 +2008,9 @@ impl DaemonApp {
             && now >= self.next_idle_play_at
             && now.duration_since(self.agg.last_activity) >= Duration::from_secs(30)
         {
-            let hud_showing = self.config.show_rings && self.ui_raster.cached_hud().is_some();
+            let hud_showing = self.hud_alpha > 0.5
+                && !self.agg.is_side_peeking()
+                && self.ui_raster.cached_hud().is_some();
             let roll: u8 = rand::thread_rng().gen_range(0..100);
             if !self.config.autonomous_idle_play {
                 if roll < 30 && hud_showing {
@@ -1567,9 +2100,24 @@ impl DaemonApp {
                             % candidates.len();
                         self.idle_play_seq = self.idle_play_seq.wrapping_add(1);
                         let spot = candidates[pick_idx];
-                        let raw_wx = spot.seat_x - (PET_ANCHOR_X * sf).round() as i32;
-                        let raw_wy = spot.seat_y - (PET_SEAT_Y * sf).round() as i32;
-                        let (target_wx, target_wy) = self.clamp_window_pos(raw_wx, raw_wy, sf);
+                        let (target_wx, target_wy) = if let IdlePlaySpotKind::WindowSide(hwnd, _) =
+                            spot.kind
+                        {
+                            let raw_wx = spot.seat_x - (PET_ANCHOR_X * sf).round() as i32;
+                            let desired_sy = if let Some(rect) =
+                                self.platform.tracked_window_rect(hwnd)
+                            {
+                                self.clamp_side_peek_anchor_y(rect, spot.seat_y, sf).0
+                            } else {
+                                spot.seat_y
+                            };
+                            let raw_wy = desired_sy - ((PET_SEAT_Y - 86.0) * sf).round() as i32;
+                            (raw_wx, raw_wy)
+                        } else {
+                            let raw_wx = spot.seat_x - (PET_ANCHOR_X * sf).round() as i32;
+                            let raw_wy = spot.seat_y - (PET_SEAT_Y * sf).round() as i32;
+                            self.clamp_window_pos(raw_wx, raw_wy, sf)
+                        };
                         let dx_f = (target_wx - wp.x) as f32;
                         let dy_f = (target_wy - wp.y) as f32;
                         let dist = dx_f.hypot(dy_f) / sf.max(0.5);
@@ -1579,6 +2127,7 @@ impl DaemonApp {
                         let prev_perched = self.perched_hwnd;
                         let glide_z_hwnd = match spot.kind {
                             IdlePlaySpotKind::WindowTop(hwnd)
+                            | IdlePlaySpotKind::WindowSide(hwnd, _)
                             | IdlePlaySpotKind::WindowButtons(hwnd)
                             | IdlePlaySpotKind::WindowTitle(hwnd) => Some(hwnd),
                             IdlePlaySpotKind::DesktopIconZone
@@ -1590,6 +2139,8 @@ impl DaemonApp {
                         self.stroll_target_x = None;
                         self.perched_hwnd = None;
                         self.last_perch_rect = None;
+                        self.side_peek_edge = None;
+                        self.side_peek_cursor_near = false;
                         if let Some(zh) = glide_z_hwnd {
                             let bounds = Self::overlay_bounds_with_hud(
                                 pet_sx,
@@ -1631,6 +2182,8 @@ impl DaemonApp {
         let mut occluded_now = false;
         let hud_rect_for_glide = self.active_hud_rect();
         let mut glide_z_sync: Option<(isize, ScreenRect)> = None;
+        let mut arrived_side_peek = false;
+        let mut clear_idle_play = false;
         if let Some(play) = &mut self.idle_play {
             match &mut play.phase {
                 IdlePlayPhase::Gliding {
@@ -1645,6 +2198,7 @@ impl DaemonApp {
                     let jump_to_window = matches!(
                         play.spot.kind,
                         IdlePlaySpotKind::WindowTop(_)
+                            | IdlePlaySpotKind::WindowSide(_, _)
                             | IdlePlaySpotKind::WindowButtons(_)
                             | IdlePlaySpotKind::WindowTitle(_)
                     );
@@ -1691,7 +2245,36 @@ impl DaemonApp {
                         glide_z_sync = None;
                         let spot = play.spot;
                         let mut arrived_perch = false;
-                        if let Some(hwnd) = match spot.kind {
+                        if let IdlePlaySpotKind::WindowSide(hwnd, side) = spot.kind {
+                            if let Some(rect) = self.platform.tracked_window_rect(hwnd) {
+                                self.perched_hwnd = Some(hwnd);
+                                self.last_perch_rect = Some(rect);
+                                self.side_peek_edge = Some(side);
+                                let arrive_sf = self
+                                    .window
+                                    .as_ref()
+                                    .map(|w| w.scale_factor() as f32)
+                                    .unwrap_or(1.0);
+                                let (_, rel_y) = Self::clamp_side_peek_anchor_y_with(
+                                    self.platform.as_ref(),
+                                    rect,
+                                    spot.seat_y,
+                                    arrive_sf,
+                                );
+                                self.side_peek_rel_y = rel_y;
+                                self.side_peek_cursor_near = false;
+                                self.agg.posture = match side {
+                                    SideEdge::Left => PetPosture::SidePeekLeft,
+                                    SideEdge::Right => PetPosture::SidePeekRight,
+                                };
+                                self.agg.activity = PetActivity::Idle;
+                                self.agg.expression = Expression::Shy;
+                                self.puppet.trigger_soft_bounce(-1.6);
+                                arrived_side_peek = true;
+                                clear_idle_play = true;
+                                arrived_perch = true;
+                            }
+                        } else if let Some(hwnd) = match spot.kind {
                             IdlePlaySpotKind::WindowTop(h)
                             | IdlePlaySpotKind::WindowButtons(h)
                             | IdlePlaySpotKind::WindowTitle(h) => Some(h),
@@ -1736,16 +2319,20 @@ impl DaemonApp {
                             };
                             self.platform.set_always_on_top(self.self_hwnd, top_flag);
                         }
-                        self.agg.activity = PetActivity::Playing;
-                        self.agg.expression = match spot.kind {
-                            IdlePlaySpotKind::WindowButtons(_) => Expression::Jitome,
-                            IdlePlaySpotKind::WindowTitle(_) => Expression::Starry,
-                            _ => Expression::WinkLaugh,
-                        };
-                        self.puppet.trigger_soft_bounce(if arrived_perch { -2.0 } else { -1.8 });
-                        play.phase = IdlePlayPhase::Playing {
-                            until: now + Duration::from_secs(7),
-                        };
+                        if !matches!(spot.kind, IdlePlaySpotKind::WindowSide(_, _)) {
+                            self.agg.activity = PetActivity::Playing;
+                            self.agg.expression = match spot.kind {
+                                IdlePlaySpotKind::WindowButtons(_) => Expression::Jitome,
+                                IdlePlaySpotKind::WindowTitle(_) => Expression::Starry,
+                                _ => Expression::WinkLaugh,
+                            };
+                            self.puppet.trigger_soft_bounce(if arrived_perch { -2.0 } else { -1.8 });
+                        }
+                        if !arrived_side_peek {
+                            play.phase = IdlePlayPhase::Playing {
+                                until: now + Duration::from_secs(7),
+                            };
+                        }
                     }
                 }
                 IdlePlayPhase::Playing { until } => {
@@ -1761,6 +2348,13 @@ impl DaemonApp {
                     }
                 }
             }
+        }
+        if clear_idle_play {
+            self.idle_play = None;
+        }
+        if arrived_side_peek {
+            self.speak("SidePeekAttach", false);
+            self.next_idle_play_at = now + Duration::from_secs(75);
         }
         if let Some((zh, bounds)) = glide_z_sync {
             occluded_now = self.platform.sync_perch_z_order(self.self_hwnd, zh, bounds);
@@ -1809,8 +2403,93 @@ impl DaemonApp {
             }
         }
 
-        // Keep perched pet locked onto its target window top edge + shake detection + gentle stroll
-        if self.agg.is_perched() && !self.drag_active {
+        // Keep perched/side-peeking pet locked onto its target window + shake / stroll / sprint-bonk
+        if self.agg.is_side_peeking() && !self.drag_active && self.leaving_started_at.is_none() {
+            if let (Some(hwnd), Some(side)) = (self.perched_hwnd, self.side_peek_edge) {
+                if let Some(rect) = self.platform.tracked_window_rect(hwnd) {
+                    self.last_perch_rect = Some(rect);
+                    let (win_x, win_y, pet_sx_now, mid_sy_now, sf_now) = if let Some(win) = &self.window {
+                        let sf = win.scale_factor() as f32;
+                        let pet_x_phys = (PET_ANCHOR_X * sf).round() as i32;
+                        let mid_y_phys = ((PET_SEAT_Y - 86.0) * sf).round() as i32;
+                        let anchor_sx = match side {
+                            SideEdge::Left => rect.left,
+                            SideEdge::Right => rect.right,
+                        };
+                        let (anchor_sy, clamped_rel_y) =
+                            self.clamp_side_peek_anchor_y(rect, rect.top + self.side_peek_rel_y, sf);
+                        self.side_peek_rel_y = clamped_rel_y;
+                        let raw_wx = anchor_sx - pet_x_phys;
+                        let raw_wy = anchor_sy - mid_y_phys;
+                        if let Ok(cur) = win.outer_position() {
+                            if (cur.x - raw_wx).abs() > 1 || (cur.y - raw_wy).abs() > 1 {
+                                win.set_outer_position(PhysicalPosition::new(raw_wx, raw_wy));
+                            }
+                        }
+                        (raw_wx, raw_wy, anchor_sx, anchor_sy, sf)
+                    } else {
+                        (0, 0, rect.left, rect.top + self.side_peek_rel_y, 1.0)
+                    };
+
+                    if let Some([cx, cy]) = self.platform.cursor_pos() {
+                        let body_sx = match side {
+                            SideEdge::Left => pet_sx_now - (64.0 * sf_now).round() as i32,
+                            SideEdge::Right => pet_sx_now + (64.0 * sf_now).round() as i32,
+                        };
+                        let cursor_on_outside = match side {
+                            SideEdge::Left => cx <= pet_sx_now + (12.0 * sf_now) as i32,
+                            SideEdge::Right => cx >= pet_sx_now - (12.0 * sf_now) as i32,
+                        };
+                        let dist = (((cx - body_sx) as f32).powi(2)
+                            + ((cy - mid_sy_now) as f32).powi(2))
+                        .sqrt();
+                        let is_near = cursor_on_outside && dist <= 105.0 * sf_now;
+                        if is_near && !self.side_peek_cursor_near {
+                            self.side_peek_cursor_near = true;
+                            if now.duration_since(self.last_side_peek_found_at)
+                                >= Duration::from_secs(12)
+                                && !self.agg.is_sleeping()
+                            {
+                                self.last_side_peek_found_at = now;
+                                self.agg.expression = Expression::Surprised;
+                                self.puppet.trigger_bounce(-1.8);
+                                self.speak("SidePeekFound", false);
+                            }
+                        } else if !cursor_on_outside || dist > 135.0 * sf_now {
+                            self.side_peek_cursor_near = false;
+                        }
+                    }
+
+                    if !self.config.mute_bubbles
+                        && !self.agg.is_sleeping()
+                        && self.bubble.is_none()
+                        && self.agg.activity == PetActivity::Idle
+                        && now.duration_since(self.last_side_peek_idle_at)
+                            >= Duration::from_secs(180)
+                    {
+                        self.last_side_peek_idle_at = now;
+                        self.speak("SidePeekIdle", false);
+                    }
+
+                    let bounds = Self::side_peek_overlay_bounds(
+                        pet_sx_now,
+                        mid_sy_now,
+                        side,
+                        win_x,
+                        win_y,
+                        sf_now,
+                        self.active_hud_rect(),
+                    );
+                    occluded_now = self
+                        .platform
+                        .sync_perch_z_order(self.self_hwnd, hwnd, bounds);
+                } else {
+                    self.side_peek_edge = None;
+                    self.side_peek_cursor_near = false;
+                    self.start_window_fall(now);
+                }
+            }
+        } else if self.agg.is_perched() && !self.drag_active {
             if let Some(hwnd) = self.perched_hwnd {
                 if let Some(rect) = self.platform.tracked_window_rect(hwnd) {
                     if let Some(prev) = self.last_perch_rect {
@@ -1860,6 +2539,11 @@ impl DaemonApp {
                         }
                         if (tgt - self.perch_rel_x).abs() >= 12 {
                             self.stroll_rel_x_f = self.perch_rel_x as f32;
+                            self.stroll_sprint = self.config.autonomous_idle_play
+                                && rand::thread_rng().gen_range(0..100) < 35;
+                            if self.stroll_sprint {
+                                tgt = if self.stroll_dir > 0 { max_rel } else { min_rel };
+                            }
                             self.stroll_target_x = Some(tgt as f32);
                             self.agg.activity = PetActivity::Strolling;
                         } else {
@@ -1867,22 +2551,45 @@ impl DaemonApp {
                         }
                     }
 
-                    if let Some(tgt) = self.stroll_target_x {
+                    if self.bonk_recoil_remaining > 0.0 {
+                        self.bonk_recoil_remaining = (self.bonk_recoil_remaining - dt).max(0.0);
+                        let min_rel = 76.0;
+                        let max_rel = (rect.width() - 76).max(76) as f32;
+                        self.stroll_rel_x_f = (self.stroll_rel_x_f
+                            + self.bonk_recoil_dir * 68.0 * dt)
+                            .clamp(min_rel, max_rel);
+                        self.perch_rel_x = self.stroll_rel_x_f.round() as i32;
+                    } else if let Some(tgt) = self.stroll_target_x {
                         if self.agg.activity == PetActivity::Strolling {
                             let diff = tgt - self.stroll_rel_x_f;
-                            let step = 28.0 * dt;
+                            let speed = if self.stroll_sprint { 185.0 } else { 28.0 };
+                            let step = speed * dt;
                             if diff.abs() <= step.max(1.5) {
+                                let was_sprint = self.stroll_sprint;
+                                let dir = if diff.abs() > 0.1 {
+                                    diff.signum()
+                                } else {
+                                    self.stroll_dir as f32
+                                };
                                 self.stroll_rel_x_f = tgt;
                                 self.perch_rel_x = tgt.round() as i32;
                                 self.stroll_target_x = None;
-                                self.agg.activity = PetActivity::Idle;
-                                self.stroll_next_at = now + Duration::from_secs(44);
+                                self.stroll_sprint = false;
+                                if was_sprint {
+                                    self.stroll_dir = -self.stroll_dir;
+                                    self.stroll_next_at = now + Duration::from_secs(48);
+                                    self.trigger_run_wall_bonk(dir);
+                                } else {
+                                    self.agg.activity = PetActivity::Idle;
+                                    self.stroll_next_at = now + Duration::from_secs(44);
+                                }
                             } else {
                                 self.stroll_rel_x_f += diff.signum() * step;
                                 self.perch_rel_x = self.stroll_rel_x_f.round() as i32;
                             }
                         } else {
                             self.stroll_target_x = None;
+                            self.stroll_sprint = false;
                         }
                     }
 
@@ -1932,7 +2639,8 @@ impl DaemonApp {
         }
 
         // Prepare HUD before computing layout so PushHud & layout coordinate seamlessly
-        if self.config.show_rings {
+        let hud_mode = self.config.resolved_hud_mode();
+        if hud_mode != HudDisplayMode::Hidden || self.hud_alpha > 0.01 || self.hud_tinker.is_some() {
             self.ui_raster.prepare_hud(
                 &self.transcript.metrics,
                 &self.last_quota,
@@ -1946,7 +2654,7 @@ impl DaemonApp {
             .unwrap_or((HUD_W, 82.0));
 
         // Multi-monitor layout calculation using pet anchor's active monitor
-        let (_win_px_x, win_px_y, pet_sx, seat_sy, sf) = if let Some(win) = &self.window {
+        let (win_px_x, win_px_y, pet_sx, seat_sy, sf) = if let Some(win) = &self.window {
             let sf = win.scale_factor() as f32;
             let wp = win.outer_position().unwrap_or(PhysicalPosition::new(0, 0));
             (
@@ -1988,7 +2696,8 @@ impl DaemonApp {
         }
 
         // Determine active movement/fall/interaction motion + synchronized Push-HUD / Tinker-HUD displacement
-        let hud_visible = self.config.show_rings && self.ui_raster.cached_hud().is_some();
+        let side_peek_outside = self.side_peek_outside();
+        let hud_visible = self.hud_alpha > 0.25 && self.ui_raster.cached_hud().is_some();
         let active_move_dir: Option<f32> = if let Some(play) = &self.idle_play {
             match play.phase {
                 IdlePlayPhase::Gliding { .. } => Some(play.move_dir),
@@ -2034,6 +2743,7 @@ impl DaemonApp {
                             }
                             IdlePlaySpotKind::WindowButtons(_) => MotionStyle::PlayWindowButtons,
                             IdlePlaySpotKind::WindowTitle(_) => MotionStyle::PlayWindowTitle,
+                            IdlePlaySpotKind::WindowSide(_, _) => MotionStyle::None,
                         }
                     }
                 }
@@ -2064,6 +2774,7 @@ impl DaemonApp {
                     self.last_quota.available,
                     None,
                     [0.0, 0.0],
+                    side_peek_outside,
                 );
                 let hud_side = if base_layout.hud_rect.x + base_layout.hud_rect.w * 0.5 >= PET_ANCHOR_X {
                     1.0
@@ -2090,21 +2801,82 @@ impl DaemonApp {
             .map(|c| [c[0] - PET_ANCHOR_X, c[1] - (PET_SEAT_Y - 120.0)])
             .unwrap_or([0.0, 0.0]);
 
+        let now_local = Local::now();
+        let is_late_night = now_local.hour() >= 23 || now_local.hour() < 5;
+        let is_talking = self.bubble.as_ref().is_some_and(|b| b.is_typing());
+        let farewell_progress = self
+            .leaving_started_at
+            .map(|t| (now.duration_since(t).as_secs_f32() / 1.35).clamp(0.0, 1.0));
         let active_expr = match motion_style {
             MotionStyle::PushHud { .. } | MotionStyle::PullHud { .. } => Expression::Pout,
+            _ if self.agg.activity == PetActivity::Idle && self.agg.is_sulking => Expression::Pout,
+            _ if self.agg.activity == PetActivity::Idle
+                && (self.agg.quota_mood == "empty" || is_late_night)
+                && matches!(self.agg.expression, Expression::Smile | Expression::Calm) =>
+            {
+                Expression::Drowsy
+            }
             _ => self.agg.expression,
         };
-        self.puppet.update(
-            dt,
-            self.agg.posture,
-            self.agg.activity,
-            active_expr,
-            motion_style,
-            cursor_rel,
-            self.drag_vx,
-            &self.assets,
-            self.config.pet_scale,
-        );
+        let winter_active = self.is_winter_outfit();
+        self.agg.active_outfit = if winter_active {
+            "winter".into()
+        } else {
+            "default".into()
+        };
+        let mut mesh_sync: Option<(Vec<_>, Vec<_>)> = None;
+        if self.puppet.is_mesh() {
+            let mesh_input = MeshBehaviorInput {
+                tool_category: self.agg.tool_category.clone(),
+                active_sessions: self.agg.active_sessions,
+                subagent_count: self.agg.subagent_count,
+                quota_mood: self.agg.quota_mood.clone(),
+                reset_soon: self.agg.quota_reset_soon,
+                is_sulking: self.agg.is_sulking,
+                is_late_night,
+                is_talking,
+                outfit_winter: winter_active,
+                time_slot: time_slot_for(now_local.hour()).into(),
+                festival: festival_for(now_local.date_naive()).unwrap_or("").into(),
+                side_peek_cursor_near: self.side_peek_cursor_near,
+                farewell_progress,
+            };
+            let (uploads, evictions) = self.puppet.update_mesh(
+                dt,
+                self.agg.posture,
+                self.agg.activity,
+                cursor_rel,
+                self.drag_vx,
+                &mesh_input,
+                &mut self.assets,
+                self.config.pet_scale,
+            );
+            if !uploads.is_empty() || !evictions.is_empty() {
+                mesh_sync = Some((uploads, evictions));
+            }
+        } else {
+            self.puppet.set_cutout_mood(CutoutMoodInput {
+                tool_category: self.agg.tool_category.clone(),
+                quota_mood: self.agg.quota_mood.clone(),
+                is_sulking: self.agg.is_sulking,
+                is_late_night,
+                is_talking,
+                subagent_count: self.agg.subagent_count,
+                side_peek_cursor_near: self.side_peek_cursor_near,
+                farewell_progress,
+            });
+            self.puppet.update(
+                dt,
+                self.agg.posture,
+                self.agg.activity,
+                active_expr,
+                motion_style,
+                cursor_rel,
+                self.drag_vx,
+                &self.assets,
+                self.config.pet_scale,
+            );
+        }
         self.drag_vx *= 0.82;
 
         let mut layout = compute_ui_layout(
@@ -2118,9 +2890,14 @@ impl DaemonApp {
             self.last_quota.available,
             None,
             hud_offset,
+            side_peek_outside,
         );
 
-        if hud_visible {
+        let hud_pos_active = (self.hud_alpha > 0.01
+            || hud_mode == HudDisplayMode::Always
+            || self.hud_tinker.is_some())
+            && self.ui_raster.cached_hud().is_some();
+        if hud_pos_active {
             let target_xy = [layout.hud_rect.x, layout.hud_rect.y];
             let (vx, vy, still_moving) = if let Some([cur_x, cur_y]) = self.hud_visual_pos {
                 let dx = target_xy[0] - cur_x;
@@ -2155,12 +2932,30 @@ impl DaemonApp {
 
         let perch_hint_rect = if self.drag_active && self.drag_moved {
             if let Some((target, locked)) = self.drag_perch_preview {
-                self.ui_raster.prepare_perch_hint(locked);
+                self.ui_raster.prepare_perch_hint_labeled(locked, false);
                 self.ui_raster.cached_perch_hint().map(|pm| {
                     let hx = (PET_ANCHOR_X - pm.logical_w * 0.5)
                         .clamp(6.0, WINDOW_W as f32 - 6.0 - pm.logical_w);
                     let edge_local_y = (target.rect.top - win_px_y) as f32 / sf.max(0.5);
                     let hy = (edge_local_y - 18.0).clamp(8.0, WINDOW_H as f32 - pm.logical_h - 4.0);
+                    RectF {
+                        x: hx,
+                        y: hy,
+                        w: pm.logical_w,
+                        h: pm.logical_h,
+                    }
+                })
+            } else if let Some((st, locked)) = self.drag_side_preview {
+                self.ui_raster.prepare_perch_hint_labeled(locked, true);
+                self.ui_raster.cached_perch_hint().map(|pm| {
+                    let edge_x = match st.side {
+                        SideEdge::Left => (st.rect.left - win_px_x) as f32 / sf.max(0.5),
+                        SideEdge::Right => (st.rect.right - win_px_x) as f32 / sf.max(0.5),
+                    };
+                    let hx = (edge_x - pm.logical_w * 0.5)
+                        .clamp(6.0, WINDOW_W as f32 - 6.0 - pm.logical_w);
+                    let hy = (PET_SEAT_Y - 86.0 - pm.logical_h * 0.5)
+                        .clamp(8.0, WINDOW_H as f32 - pm.logical_h - 4.0);
                     RectF {
                         x: hx,
                         y: hy,
@@ -2176,7 +2971,8 @@ impl DaemonApp {
         };
 
         let bubble_rect = if let Some(b) = &self.bubble {
-            self.ui_raster.prepare_bubble(&b.text, layout.side);
+            self.ui_raster
+                .prepare_bubble_typed(&b.full_text, b.visible_slice(), layout.side);
             self.ui_raster.cached_bubble().map(|pm| {
                 compute_bubble_rect(
                     pet_sx,
@@ -2186,6 +2982,7 @@ impl DaemonApp {
                     layout.side,
                     pm.logical_w,
                     pm.logical_h,
+                    side_peek_outside.is_some(),
                 )
             })
         } else {
@@ -2196,9 +2993,12 @@ impl DaemonApp {
         // Per-pixel hit testing + headpat wiggle + hover state
         let mut is_hit = self.drag_active;
         let mut new_hover = None;
+        let mut cursor_on_pet = false;
+        let mut cursor_on_hud = false;
         if let Some([lx, ly]) = local_cursor {
             if lx >= 0.0 && ly >= 0.0 && lx <= WINDOW_W as f32 && ly <= WINDOW_H as f32 {
                 let pet_zone = self.puppet.hit_test(&self.assets, lx, ly);
+                cursor_on_pet = pet_zone != PetHitZone::None && !self.drag_active && !self.menu_open;
                 if pet_zone == PetHitZone::Head
                     && !self.drag_active
                     && !self.agg.is_sleeping()
@@ -2206,6 +3006,10 @@ impl DaemonApp {
                 {
                     self.cancel_idle_play(now);
                     let ev = self.agg.record_headpat();
+                    if ev == "PokeCoax" {
+                        self.puppet.trigger_mesh_override("coaxed", 3.6, Some("nod"));
+                        self.puppet.trigger_cutout_poke("PokeCoax");
+                    }
                     self.puppet.trigger_headpat();
                     self.speak(&ev, true);
                 }
@@ -2214,9 +3018,10 @@ impl DaemonApp {
                     new_hover = OverlayUiRasterizer::menu_hit_test(layout.menu_rect, lx, ly);
                 }
                 let in_bubble = bubble_rect.map(|r| r.contains(lx, ly)).unwrap_or(false);
-                let in_hud = self.config.show_rings
+                let in_hud = self.hud_alpha > 0.25
                     && self.ui_raster.cached_hud().is_some()
                     && layout.hud_rect.contains(lx, ly);
+                cursor_on_hud = self.hud_hover_shown && in_hud && !self.drag_active;
 
                 if pet_zone != PetHitZone::None || new_hover.is_some() || in_bubble || in_hud {
                     is_hit = true;
@@ -2224,6 +3029,40 @@ impl DaemonApp {
             }
         }
         self.hovered_action = new_hover;
+
+        if hud_mode == HudDisplayMode::Hover {
+            if cursor_on_pet || cursor_on_hud {
+                self.hud_hover_last_inside_at = Some(now);
+                if !self.hud_hover_shown {
+                    let entered = *self.hud_hover_enter_at.get_or_insert(now);
+                    if now.duration_since(entered) >= Duration::from_millis(420) {
+                        self.hud_hover_shown = true;
+                    }
+                }
+            } else {
+                self.hud_hover_enter_at = None;
+                if self.hud_hover_shown
+                    && self
+                        .hud_hover_last_inside_at
+                        .is_none_or(|t| now.duration_since(t) >= Duration::from_millis(550))
+                {
+                    self.hud_hover_shown = false;
+                }
+            }
+        } else {
+            self.hud_hover_enter_at = None;
+            self.hud_hover_last_inside_at = None;
+            self.hud_hover_shown = false;
+        }
+
+        let hud_target = self.hud_target_alpha();
+        let hud_diff = hud_target - self.hud_alpha;
+        if hud_diff.abs() < 0.01 {
+            self.hud_alpha = hud_target;
+        } else {
+            self.hud_alpha = (self.hud_alpha + hud_diff.signum() * (dt * 7.5).min(hud_diff.abs()))
+                .clamp(0.0, 1.0);
+        }
 
         if is_hit != self.last_hittest {
             self.last_hittest = is_hit;
@@ -2236,21 +3075,19 @@ impl DaemonApp {
             self.ui_raster.prepare_menu(
                 self.hovered_action,
                 !self.config.autonomous_idle_play,
-                self.config.show_rings,
+                hud_mode,
                 self.agg.is_sleeping(),
             );
         }
 
         let bubble_state = self.bubble.as_ref().and_then(|b| {
-            let age = now.duration_since(b.shown_at).as_secs_f32();
-            let rem = b.expires_at.saturating_duration_since(now).as_secs_f32();
-            let alpha = (age / 0.16).min(1.0).min((rem / 0.4).min(1.0));
+            let alpha = b.alpha(now);
             let rect = bubble_rect?;
             let pm = self.ui_raster.cached_bubble()?;
             Some((rect, pm, alpha))
         });
 
-        let show_hud = self.config.show_rings && self.ui_raster.cached_hud().is_some();
+        let show_hud = self.hud_alpha > 0.01 && self.ui_raster.cached_hud().is_some();
         let perch_hint = perch_hint_rect.and_then(|r| {
             self.ui_raster
                 .cached_perch_hint()
@@ -2258,11 +3095,22 @@ impl DaemonApp {
         });
 
         if let Some(renderer) = &mut self.renderer {
+            if let Some((uploads, evictions)) = mesh_sync {
+                renderer.sync_mesh_textures(&uploads, &evictions);
+            }
+            let draw_meshes = self.puppet.draw_meshes();
+            let draw_quads = if draw_meshes.is_empty() {
+                self.puppet.draw_quads()
+            } else {
+                &[]
+            };
             renderer.render(FrameOverlayState {
-                quads: self.puppet.draw_quads(),
+                quads: draw_quads,
+                meshes: draw_meshes,
                 particles: &self.puppet.particles,
                 layout,
                 show_hud,
+                hud_alpha: self.hud_alpha,
                 has_ctx: self.transcript.metrics.has_data,
                 ctx_pct: self.agg.ctx_pct,
                 cache_hit_pct: self.agg.cache_hit_pct,
@@ -2331,6 +3179,7 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
         self.window = Some(window);
         self.renderer = Some(renderer);
         self.snap_to_corner(true);
+        self.trigger_greeting_pose();
         self.speak("SessionStart", true);
 
         let proxy = self.proxy.clone();
@@ -2363,7 +3212,39 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
                 self.last_quota = q.clone();
                 self.agg.update_quota(&q);
                 if refreshed_5h {
+                    self.last_quota_tier = "ok".into();
+                    self.puppet.trigger_mesh_override("gift", 4.2, Some("bounce"));
                     self.start_hud_tinker(true, true);
+                } else if q.available {
+                    let tier = self.agg.quota_mood.clone();
+                    if tier != self.last_quota_tier && self.last_quota_tier != "unknown" {
+                        match tier.as_str() {
+                            "empty" => {
+                                self.puppet.trigger_mesh_override("exhausted", 4.2, Some("flop"));
+                                self.speak("QuotaEmpty", true);
+                            }
+                            "critical" => {
+                                self.puppet.trigger_mesh_override("tired", 3.4, Some("flop"));
+                                self.speak("QuotaCritical", true);
+                            }
+                            "low" => {
+                                self.puppet.trigger_mesh_override("tired", 2.8, Some("flop"));
+                                self.speak("QuotaLow", false);
+                            }
+                            _ if self.agg.quota_reset_soon => {
+                                self.puppet.trigger_mesh_override("resetSoon", 3.2, Some("hop"));
+                                self.speak("QuotaResetSoon", false);
+                            }
+                            _ => {}
+                        }
+                    } else if self.agg.quota_reset_soon && self.last_quota_tier != "reset_soon" {
+                        self.last_quota_tier = "reset_soon".into();
+                        self.puppet.trigger_mesh_override("resetSoon", 3.2, Some("hop"));
+                        self.speak("QuotaResetSoon", false);
+                        self.bump_redraw_now();
+                        return;
+                    }
+                    self.last_quota_tier = tier;
                 }
             }
             AppEvent::TrayClick => {
@@ -2380,12 +3261,12 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
 
     fn window_event(
         &mut self,
-        event_loop: &ActiveEventLoop,
+        _event_loop: &ActiveEventLoop,
         _window_id: WindowId,
         event: WindowEvent,
     ) {
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => self.begin_farewell(),
             WindowEvent::Resized(sz) => {
                 if let (Some(r), Some(w)) = (&mut self.renderer, &self.window) {
                     let sf = w.scale_factor() as f32;
@@ -2419,7 +3300,7 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
                                 self.bubble = None;
                                 return;
                             }
-                            if self.config.show_rings
+                            if self.hud_alpha > 0.25
                                 && self.ui_raster.cached_hud().is_some()
                                 && self.last_layout.hud_rect.contains(lx, ly)
                             {
@@ -2448,27 +3329,60 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
                         if self.drag_active {
                             self.drag_active = false;
                             let preview = self.drag_perch_preview.take();
+                            let side_preview = self.drag_side_preview.take();
                             let clicked_zone = self.pressed_zone;
                             self.pressed_zone = PetHitZone::None;
                             if !self.drag_moved {
+                                let now = Instant::now();
                                 if self.agg.is_sleeping() {
                                     self.handle_quick_action(QuickAction::ToggleSleep);
-                                } else if clicked_zone == PetHitZone::Tail {
+                                } else if self.menu_open {
                                     self.menu_open = false;
-                                    self.cancel_idle_play(Instant::now());
-                                    let ev = self.agg.record_tail_poke();
-                                    self.puppet.trigger_tail_poke();
-                                    self.speak(&ev, true);
+                                } else if clicked_zone != PetHitZone::Tail
+                                    && now.duration_since(self.last_pet_click_at)
+                                        <= Duration::from_millis(320)
+                                {
+                                    // Double-click: undo any first-click poke anger and greet cheerfully
+                                    self.last_pet_click_at = now - Duration::from_secs(10);
+                                    if self.last_click_was_body_poke {
+                                        self.agg.poke_anger = self.agg.poke_anger.saturating_sub(1);
+                                        self.agg.is_sulking = false;
+                                    }
+                                    self.last_click_was_body_poke = false;
+                                    self.cancel_idle_play(now);
+                                    self.agg.activity = PetActivity::Happy;
+                                    self.agg.expression = Expression::Starry;
+                                    self.agg.activity_until = Some(now + Duration::from_secs(3));
+                                    self.puppet.trigger_mesh_override("gift", 1.8, Some("hop"));
+                                    self.puppet.trigger_bounce(-2.2);
+                                    self.puppet.trigger_perch_sparkle();
+                                    self.speak("UserClick", true);
                                 } else {
-                                    self.menu_open = !self.menu_open;
-                                    if self.menu_open {
-                                        let now = Instant::now();
-                                        self.cancel_idle_play(now);
-                                        self.agg.last_activity = now;
-                                        self.puppet.trigger_bounce(-1.9);
-                                        self.speak("UserClick", true);
-                                    } else {
-                                        self.puppet.trigger_bounce(-1.1);
+                                    self.last_pet_click_at = now;
+                                    match clicked_zone {
+                                        PetHitZone::Head => {
+                                            self.last_click_was_body_poke = false;
+                                            self.cancel_idle_play(now);
+                                            let ev = self.agg.record_headpat();
+                                            if ev == "PokeCoax" {
+                                                self.puppet.trigger_mesh_override("coaxed", 3.2, Some("nod"));
+                                                self.puppet.trigger_cutout_poke("PokeCoax");
+                                            }
+                                            self.puppet.trigger_headpat();
+                                            self.speak(&ev, true);
+                                        }
+                                        PetHitZone::Tail => {
+                                            self.last_click_was_body_poke = false;
+                                            self.cancel_idle_play(now);
+                                            let ev = self.agg.record_tail_poke();
+                                            self.puppet.trigger_tail_poke();
+                                            self.speak(&ev, true);
+                                        }
+                                        _ => {
+                                            self.last_click_was_body_poke = true;
+                                            self.cancel_idle_play(now);
+                                            self.trigger_poke_feedback();
+                                        }
                                     }
                                 }
                             } else {
@@ -2502,6 +3416,8 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
                                             if let Some(target) = found {
                                                 self.perched_hwnd = Some(target.hwnd_raw);
                                                 self.last_perch_rect = Some(target.rect);
+                                                self.side_peek_edge = None;
+                                                self.side_peek_cursor_near = false;
                                                 self.perch_rel_x = (pet_sx - target.rect.left)
                                                     .clamp(48, (target.rect.width() - 48).max(48));
                                                 self.perch_anchor_x = self.perch_rel_x;
@@ -2537,9 +3453,78 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
                                         }
                                     }
                                 }
+                                if !snapped && self.config.enable_window_perch {
+                                    if let Some(win) = &self.window {
+                                        if let Ok(wp) = win.outer_position() {
+                                            let sf = win.scale_factor() as f32;
+                                            let pet_sx = wp.x + (PET_ANCHOR_X * sf).round() as i32;
+                                            let mid_sy = wp.y + ((PET_SEAT_Y - 86.0) * sf).round() as i32;
+                                            let found_side = self
+                                                .platform
+                                                .find_side_perch_candidate(pet_sx, mid_sy, self.self_hwnd)
+                                                .or_else(|| {
+                                                    side_preview.and_then(|(st, _)| {
+                                                        self.platform
+                                                            .tracked_window_rect(st.hwnd_raw)
+                                                            .map(|rect| SidePerchTarget {
+                                                                hwnd_raw: st.hwnd_raw,
+                                                                rect,
+                                                                side: st.side,
+                                                            })
+                                                    })
+                                                });
+                                            if let Some(st) = found_side {
+                                                self.perched_hwnd = Some(st.hwnd_raw);
+                                                self.last_perch_rect = Some(st.rect);
+                                                self.side_peek_edge = Some(st.side);
+                                                let (anchor_sy, rel_y) = self
+                                                    .clamp_side_peek_anchor_y(
+                                                        st.rect, mid_sy, sf,
+                                                    );
+                                                self.side_peek_rel_y = rel_y;
+                                                self.side_peek_cursor_near = false;
+                                                self.agg.posture = match st.side {
+                                                    SideEdge::Left => PetPosture::SidePeekLeft,
+                                                    SideEdge::Right => PetPosture::SidePeekRight,
+                                                };
+                                                self.agg.activity = PetActivity::Idle;
+                                                self.agg.expression = Expression::Shy;
+                                                self.agg.last_activity = Instant::now();
+                                                let anchor_sx = match st.side {
+                                                    SideEdge::Left => st.rect.left,
+                                                    SideEdge::Right => st.rect.right,
+                                                };
+                                                let raw_x = anchor_sx - (PET_ANCHOR_X * sf).round() as i32;
+                                                let raw_y = anchor_sy
+                                                    - ((PET_SEAT_Y - 86.0) * sf).round() as i32;
+                                                win.set_outer_position(PhysicalPosition::new(raw_x, raw_y));
+                                                let bounds = Self::side_peek_overlay_bounds(
+                                                    anchor_sx,
+                                                    anchor_sy,
+                                                    st.side,
+                                                    raw_x,
+                                                    raw_y,
+                                                    sf,
+                                                    self.active_hud_rect(),
+                                                );
+                                                let _ = self.platform.sync_perch_z_order(
+                                                    self.self_hwnd,
+                                                    st.hwnd_raw,
+                                                    bounds,
+                                                );
+                                                self.puppet.trigger_bounce(-1.8);
+                                                self.puppet.trigger_perch_sparkle();
+                                                self.speak("SidePeekAttach", true);
+                                                snapped = true;
+                                            }
+                                        }
+                                    }
+                                }
                                 if !snapped {
                                     self.perched_hwnd = None;
                                     self.last_perch_rect = None;
+                                    self.side_peek_edge = None;
+                                    self.side_peek_cursor_near = false;
                                     self.stroll_target_x = None;
                                     self.agg.posture = PetPosture::Grounded;
                                     self.agg.activity = PetActivity::Idle;
@@ -2578,9 +3563,13 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
                 ..
             } => {
                 self.bump_redraw_now();
-                self.menu_open = false;
-                self.cancel_idle_play(Instant::now());
-                self.speak("UserClick", true);
+                let now = Instant::now();
+                self.menu_open = !self.menu_open;
+                if self.menu_open {
+                    self.cancel_idle_play(now);
+                    self.agg.last_activity = now;
+                    self.puppet.trigger_bounce(-1.1);
+                }
             }
             WindowEvent::CursorMoved { .. } => {
                 if self.drag_active {
@@ -2593,6 +3582,8 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
                             self.cancel_idle_play(Instant::now());
                             self.perched_hwnd = None;
                             self.last_perch_rect = None;
+                            self.side_peek_edge = None;
+                            self.side_peek_cursor_near = false;
                             self.platform
                                 .set_always_on_top(self.self_hwnd, self.config.always_on_top);
                             self.agg.posture = PetPosture::Dragged;
@@ -2609,9 +3600,35 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
                             self.drag_vx = step_dx * 60.0;
                             self.puppet.trigger_drag_velocity(self.drag_vx);
 
-                            let raw_wx = self.drag_start_win[0] + dx;
+                            // Detect vigorous back-and-forth shaking while dragging -> dizzy reaction
+                            let shake_now = Instant::now();
+                            if shake_now.duration_since(self.drag_shake_window_start)
+                                > Duration::from_millis(1200)
+                            {
+                                self.drag_reversals = 0;
+                                self.drag_last_dir = 0;
+                                self.drag_shake_window_start = shake_now;
+                            }
+                            if step_dx.abs() >= 18.0 {
+                                let nd = if step_dx > 0.0 { 1 } else { -1 };
+                                if self.drag_last_dir != 0 && nd != self.drag_last_dir {
+                                    self.drag_reversals += 1;
+                                }
+                                self.drag_last_dir = nd;
+                                if self.drag_reversals >= 4 {
+                                    self.drag_reversals = 0;
+                                    self.drag_shake_window_start = shake_now;
+                                    let ev = self.agg.record_shaken();
+                                    self.puppet.trigger_mesh_override("dizzy", 3.2, Some("shake"));
+                                    self.puppet.trigger_cutout_shaken();
+                                    self.speak(ev, true);
+                                }
+                            }
+
+                            let mut final_wx = self.drag_start_win[0] + dx;
                             let mut final_wy = self.drag_start_win[1] + dy;
                             let mut new_preview: Option<(PerchTarget, bool)> = None;
+                            let mut new_side_preview: Option<(SidePerchTarget, bool)> = None;
                             if self.config.enable_window_perch {
                                 let sf = self
                                     .window
@@ -2620,8 +3637,10 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
                                     .unwrap_or(1.0);
                                 let pet_x_phys = (PET_ANCHOR_X * sf).round() as i32;
                                 let seat_y_phys = (PET_SEAT_Y * sf).round() as i32;
-                                let raw_pet_sx = raw_wx + pet_x_phys;
+                                let mid_y_phys = ((PET_SEAT_Y - 86.0) * sf).round() as i32;
+                                let raw_pet_sx = final_wx + pet_x_phys;
                                 let raw_seat_sy = final_wy + seat_y_phys;
+                                let raw_mid_sy = final_wy + mid_y_phys;
                                 let headroom = Self::headroom_for(self.config.pet_scale, sf);
                                 if let Some(target) = self.platform.find_perch_candidate(
                                     raw_pet_sx,
@@ -2637,17 +3656,40 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
                                         final_wy + (dy_err as f32 * 0.38).round() as i32
                                     };
                                     new_preview = Some((target, locked));
+                                } else if let Some(st) = self.platform.find_side_perch_candidate(
+                                    raw_pet_sx,
+                                    raw_mid_sy,
+                                    self.self_hwnd,
+                                ) {
+                                    let edge_x = match st.side {
+                                        SideEdge::Left => st.rect.left,
+                                        SideEdge::Right => st.rect.right,
+                                    };
+                                    let dx_err = edge_x - raw_pet_sx;
+                                    let locked = dx_err.abs() <= 28;
+                                    final_wx = if locked {
+                                        edge_x - pet_x_phys
+                                    } else {
+                                        final_wx + (dx_err as f32 * 0.38).round() as i32
+                                    };
+                                    new_side_preview = Some((st, locked));
                                 }
                             }
-                            let prev_locked = self.drag_perch_preview.map(|(_, l)| l);
-                            let now_locked = new_preview.map(|(_, l)| l);
-                            if new_preview.is_some()
+                            let prev_locked = self
+                                .drag_perch_preview
+                                .map(|(_, l)| l)
+                                .or_else(|| self.drag_side_preview.map(|(_, l)| l));
+                            let now_locked = new_preview
+                                .map(|(_, l)| l)
+                                .or_else(|| new_side_preview.map(|(_, l)| l));
+                            if (new_preview.is_some() || new_side_preview.is_some())
                                 && (prev_locked.is_none() || (prev_locked == Some(false) && now_locked == Some(true)))
                             {
                                 self.puppet.trigger_perch_sparkle();
                                 self.puppet.trigger_bounce(-0.85);
                             }
                             self.drag_perch_preview = new_preview;
+                            self.drag_side_preview = new_side_preview;
                             self.agg.expression = match now_locked {
                                 Some(true) => Expression::WinkLaugh,
                                 Some(false) => Expression::Smile,
@@ -2655,7 +3697,7 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
                             };
 
                             if let Some(w) = &self.window {
-                                w.set_outer_position(PhysicalPosition::new(raw_wx, final_wy));
+                                w.set_outer_position(PhysicalPosition::new(final_wx, final_wy));
                             }
                             if Instant::now().duration_since(self.last_frame)
                                 >= Duration::from_millis(14)
@@ -2681,6 +3723,12 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(started) = self.leaving_started_at {
+            if Instant::now().duration_since(started) >= Duration::from_millis(1350) {
+                event_loop.exit();
+                return;
+            }
+        }
         if !self.visible {
             self.redraw_scheduled = false;
             event_loop.set_control_flow(ControlFlow::Wait);

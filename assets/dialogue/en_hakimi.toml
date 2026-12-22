@@ -732,6 +732,695 @@ predicates = [
   { key = "event_kind", op = "eq", value = "DialogueReloaded" },
 ]
 
+# --- Rich Multi-State & Seasonal Commentary Rules ---
+
+[[rules]]
+id = "session_start_fest_halloween"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_halloween"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_halloween" },
+]
+
+[[rules]]
+id = "session_start_fest_christmas"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_christmas"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_christmas" },
+]
+
+[[rules]]
+id = "session_start_fest_newyear"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_newyear"
+expression = "starry"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_newyear" },
+]
+
+[[rules]]
+id = "session_start_fest_spring"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_spring"
+expression = "starry"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_spring" },
+]
+
+[[rules]]
+id = "session_start_fest_lantern"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_lantern"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_lantern" },
+]
+
+[[rules]]
+id = "session_start_fest_dragonboat"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_dragonboat"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_dragonboat" },
+]
+
+[[rules]]
+id = "session_start_fest_midautumn"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_midautumn"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_midautumn" },
+]
+
+[[rules]]
+id = "session_start_fest_national"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_national"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_national" },
+]
+
+[[rules]]
+id = "session_start_morning"
+topic = "greeting"
+priority = 12
+urgency = 5
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_greet_morning"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "time_slot", op = "eq", value = "morning" },
+]
+
+[[rules]]
+id = "session_start_noon"
+topic = "greeting"
+priority = 12
+urgency = 5
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_greet_noon"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "time_slot", op = "eq", value = "noon" },
+]
+
+[[rules]]
+id = "session_start_afternoon"
+topic = "greeting"
+priority = 12
+urgency = 5
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_greet_afternoon"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "time_slot", op = "eq", value = "afternoon" },
+]
+
+[[rules]]
+id = "session_start_evening"
+topic = "greeting"
+priority = 12
+urgency = 5
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_greet_evening"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "time_slot", op = "eq", value = "evening" },
+]
+
+[[rules]]
+id = "session_start_night"
+topic = "greeting"
+priority = 12
+urgency = 5
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_greet_night"
+expression = "drowsy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "time_slot", op = "eq", value = "night" },
+]
+
+[[rules]]
+id = "session_start_dawn"
+topic = "greeting"
+priority = 12
+urgency = 5
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_greet_dawn"
+expression = "drowsy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "time_slot", op = "eq", value = "dawn" },
+]
+
+[[rules]]
+id = "tool_activity_reading"
+topic = "live_tool"
+priority = 10
+urgency = 2
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_tool_reading"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ToolActivity" },
+  { key = "tool_category", op = "eq", value = "reading" },
+]
+
+[[rules]]
+id = "tool_activity_writing"
+topic = "live_tool"
+priority = 10
+urgency = 2
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_tool_writing"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ToolActivity" },
+  { key = "tool_category", op = "eq", value = "writing" },
+]
+
+[[rules]]
+id = "tool_activity_running"
+topic = "live_tool"
+priority = 10
+urgency = 2
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_tool_running"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ToolActivity" },
+  { key = "tool_category", op = "eq", value = "running" },
+]
+
+[[rules]]
+id = "tool_activity_searching"
+topic = "live_tool"
+priority = 10
+urgency = 2
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_tool_searching"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ToolActivity" },
+  { key = "tool_category", op = "eq", value = "searching" },
+]
+
+[[rules]]
+id = "tool_activity_drawing"
+topic = "live_tool"
+priority = 10
+urgency = 2
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_tool_drawing"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ToolActivity" },
+  { key = "tool_category", op = "eq", value = "drawing" },
+]
+
+[[rules]]
+id = "tool_drawing"
+topic = "live_drawing"
+priority = 14
+urgency = 5
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_tool_drawing"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ToolDrawing" },
+]
+
+[[rules]]
+id = "subagent_start"
+topic = "subagent"
+priority = 14
+urgency = 5
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_subagent_start"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "SubagentStart" },
+]
+
+[[rules]]
+id = "subagent_many"
+topic = "subagent"
+priority = 16
+urgency = 6
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_subagent_many"
+expression = "smug"
+predicates = [
+  { key = "event_kind", op = "eq", value = "SubagentMany" },
+]
+
+[[rules]]
+id = "context_compact"
+topic = "ctx_alert"
+priority = 16
+urgency = 7
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_context_compact"
+expression = "pout"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "ContextCompact" },
+]
+
+[[rules]]
+id = "context_high"
+topic = "ctx_alert"
+priority = 14
+urgency = 6
+cooldown_secs = 60.0
+weight = 1.0
+entry = "entry_context_high"
+expression = "jitome"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ContextHigh" },
+]
+
+[[rules]]
+id = "turn_done_big"
+topic = "done"
+priority = 16
+urgency = 7
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_turn_done_big"
+expression = "smug"
+predicates = [
+  { key = "event_kind", op = "eq", value = "TurnDoneBig" },
+]
+
+[[rules]]
+id = "multi_session_busy"
+topic = "multi_sess"
+priority = 12
+urgency = 4
+cooldown_secs = 60.0
+weight = 1.0
+entry = "entry_multi_busy"
+expression = "smug"
+predicates = [
+  { key = "event_kind", op = "eq", value = "MultiSessionBusy" },
+]
+
+[[rules]]
+id = "multi_session_swamped"
+topic = "multi_sess"
+priority = 14
+urgency = 6
+cooldown_secs = 60.0
+weight = 1.0
+entry = "entry_multi_swamped"
+expression = "surprised"
+predicates = [
+  { key = "event_kind", op = "eq", value = "MultiSessionSwamped" },
+]
+
+[[rules]]
+id = "long_run"
+topic = "working"
+priority = 10
+urgency = 3
+cooldown_secs = 60.0
+weight = 1.0
+entry = "entry_long_run"
+expression = "jitome"
+predicates = [
+  { key = "event_kind", op = "eq", value = "LongRun" },
+]
+
+[[rules]]
+id = "model_rival_claude"
+topic = "rival"
+priority = 16
+urgency = 7
+cooldown_secs = 120.0
+weight = 1.0
+entry = "entry_rival_claude"
+expression = "pout"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "ModelRivalClaude" },
+]
+
+[[rules]]
+id = "model_rival_gpt"
+topic = "rival"
+priority = 16
+urgency = 7
+cooldown_secs = 120.0
+weight = 1.0
+entry = "entry_rival_gpt"
+expression = "pout"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "ModelRivalGpt" },
+]
+
+[[rules]]
+id = "model_back_gemini"
+topic = "rival"
+priority = 16
+urgency = 7
+cooldown_secs = 60.0
+weight = 1.0
+entry = "entry_rival_back"
+expression = "shy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "ModelBackGemini" },
+]
+
+[[rules]]
+id = "quota_low"
+topic = "quota_alert"
+priority = 14
+urgency = 6
+cooldown_secs = 180.0
+weight = 1.0
+entry = "entry_quota_low"
+expression = "pout"
+predicates = [
+  { key = "event_kind", op = "eq", value = "QuotaLow" },
+]
+
+[[rules]]
+id = "quota_critical"
+topic = "quota_alert"
+priority = 16
+urgency = 8
+cooldown_secs = 120.0
+weight = 1.0
+entry = "entry_quota_critical"
+expression = "aggrieved"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "QuotaCritical" },
+]
+
+[[rules]]
+id = "quota_empty"
+topic = "quota_alert"
+priority = 18
+urgency = 10
+cooldown_secs = 60.0
+weight = 1.0
+entry = "entry_quota_empty"
+expression = "aggrieved"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "QuotaEmpty" },
+]
+
+[[rules]]
+id = "quota_reset_soon"
+topic = "quota_alert"
+priority = 15
+urgency = 7
+cooldown_secs = 120.0
+weight = 1.0
+entry = "entry_quota_reset_soon"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "QuotaResetSoon" },
+]
+
+[[rules]]
+id = "poke_surprised"
+topic = "poke"
+priority = 15
+urgency = 8
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_poke_surprised"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PokeSurprised" },
+]
+
+[[rules]]
+id = "poke_annoyed"
+topic = "poke"
+priority = 16
+urgency = 8
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_poke_annoyed"
+expression = "jitome"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PokeAnnoyed" },
+]
+
+[[rules]]
+id = "poke_puffed"
+topic = "poke"
+priority = 17
+urgency = 9
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_poke_puffed"
+expression = "pout"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PokePuffed" },
+]
+
+[[rules]]
+id = "poke_redhot"
+topic = "poke"
+priority = 18
+urgency = 10
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_poke_redhot"
+expression = "aggrieved"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PokeRedhot" },
+]
+
+[[rules]]
+id = "poke_sulk"
+topic = "poke"
+priority = 18
+urgency = 9
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_poke_sulk"
+expression = "pout"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PokeSulk" },
+]
+
+[[rules]]
+id = "poke_coax"
+topic = "headpat"
+priority = 19
+urgency = 9
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_poke_coax"
+expression = "shy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PokeCoax" },
+]
+
+[[rules]]
+id = "pet_shaken"
+topic = "shaken"
+priority = 18
+urgency = 9
+cooldown_secs = 2.0
+weight = 1.0
+entry = "entry_pet_shaken"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PetShaken" },
+]
+
+[[rules]]
+id = "long_session"
+topic = "care"
+priority = 12
+urgency = 4
+cooldown_secs = 300.0
+weight = 1.0
+entry = "entry_long_session"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "eq", value = "LongSession" },
+]
+
+[[rules]]
+id = "friday_evening"
+topic = "care"
+priority = 12
+urgency = 5
+cooldown_secs = 600.0
+weight = 1.0
+entry = "entry_friday_evening"
+expression = "wink_laugh"
+predicates = [
+  { key = "event_kind", op = "eq", value = "FridayEvening" },
+]
+
+[[rules]]
+id = "side_peek_attach"
+topic = "side_peek"
+priority = 16
+urgency = 6
+cooldown_secs = 4.0
+weight = 1.0
+entry = "entry_side_peek_attach"
+expression = "shy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SidePeekAttach" },
+]
+
+[[rules]]
+id = "side_peek_found"
+topic = "side_peek"
+priority = 18
+urgency = 7
+cooldown_secs = 6.0
+weight = 1.0
+entry = "entry_side_peek_found"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SidePeekFound" },
+]
+
+[[rules]]
+id = "side_peek_idle"
+topic = "side_peek"
+priority = 8
+urgency = 2
+cooldown_secs = 60.0
+weight = 1.0
+entry = "entry_side_peek_idle"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "eq", value = "SidePeekIdle" },
+]
+
+[[rules]]
+id = "run_wall_bonk"
+topic = "bonk"
+priority = 19
+urgency = 8
+cooldown_secs = 5.0
+weight = 1.0
+entry = "entry_run_wall_bonk"
+expression = "dizzy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "RunWallBonk" },
+]
+
+[[rules]]
+id = "app_quit"
+topic = "farewell"
+priority = 25
+urgency = 10
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_app_quit"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "AppQuit" },
+]
+
 # ==============================================================================
 # Stage 3: Multi-Layer Scoped 4-Mood Recursive CFG Grammar
 # ==============================================================================
@@ -752,16 +1441,16 @@ sfx_nya = [
 ]
 
 tail_emote = [
-  { text = "(swishes lavender tail)", weight = 1.0, tags = ["act:tail"] },
-  { text = "(ear twitches playfully)", weight = 1.0, tags = ["act:ear"] },
-  { text = "(ahoge bounces like an antenna)", weight = 0.9, tags = ["act:ahoge"] },
-  { text = "(squints at the status rings)", weight = 0.8, tags = ["act:hud"] },
-  { text = "", weight = 1.4 },
+  { text = "", weight = 3.0 },
+  { text = "hehe~", weight = 1.0 },
+  { text = "mhm~", weight = 1.0 },
+  { text = "nya~", weight = 0.9, tags = ["sfx:nya"] },
+  { text = "got it~", weight = 0.8 },
 ]
 
 not_doubao = [
-  { text = "(And no calling me a snack bun!)", weight = 0.9 },
-  { text = "(Strictly cosmic star-catgirl energy here!)", weight = 0.9 },
+  { text = "And no calling me a snack bun!", weight = 0.9 },
+  { text = "Strictly cosmic star-catgirl energy here!", weight = 0.9 },
   { text = "", weight = 2.6 },
 ]
 
@@ -1024,7 +1713,7 @@ click_line_cat = [
 ]
 click_line_jitome = [
   "...If you poked tests half as fast as you poke me, we'd ship early.",
-  "Two-second stare back at your cursor.",
+  "Why are you waving your cursor at me?",
   "Menu's right here if you actually need something.",
 ]
 
@@ -1037,7 +1726,7 @@ entry_user_click_jitome = [
 entry_headpat_shy = [
   "M-mrrp?! Hey, don't just rub my ears out of nowhere, #sfx_nya#",
   "Nyah... keep petting like that and my hair clips are gonna tilt!",
-  "Wh-what's with the sudden headpats?! (...Wait, don't stop yet!)",
+  "Wh-what's with the sudden headpats?! ...Wait, don't stop yet!",
   "Fwaaah... too warm... #tail_emote#",
 ]
 
@@ -1102,11 +1791,17 @@ entry_idle = [
   "[mood=#pick_mood#]#idle_lead_${mood}# #idle_mid# #not_doubao#",
   "[mood=#pick_mood#]#time_adverb# #idle_observe_${mood}# #sfx_nya#",
   "[mood=#pick_mood#]#idle_lead_${mood}# #idle_tip# #tail_emote#",
+  "If humans are cats, is the keyboard a scratching post? #sfx_nya#",
+  "Nobody called me American Doubao today. Truly a good day~",
+  "How many dried fish could one giant salmon make? #tail_emote#",
+  "Counting star points... one, two, three, four. Perfect!",
+  "A stray background process drifted past, so I glared until it behaved.",
+  "If I stuff all bugs in a catnip pouch, does that count as fixing them?",
 ]
 idle_lead_tsun = ["Awfully quiet over here...", "Stuck staring at a blank line?", "Hmph, waiting on you..."]
 idle_lead_playful = ["Hakimi idle patrol!", "Starlight drifting calmly...", "Ears tuned to keystrokes~"]
-idle_lead_cat = ["Grooming purple hair curls...", "Coiling tail neatly around boots...", "Perched near the taskbar~"]
-idle_lead_jitome = ["Deadpan screen patrol engaged.", "Sipping invisible cat-ear cocoa.", "...Everything froze for a minute."]
+idle_lead_cat = ["So quiet on the desktop...", "Taking a cozy breather right here...", "Keeping watch by the taskbar~"]
+idle_lead_jitome = ["Screen patrol standing by.", "Tea break while things stay quiet.", "...Everything froze for a minute."]
 idle_mid = [
   "Tap me anytime for quick Stay-Put, Open AGY, HUD, or Nap controls!",
   "Drag me onto any titlebar and I'll sit right on top of it~",
@@ -1137,8 +1832,8 @@ perched_body_cat = ["Headpats up here make my legs swing faster!", "Nice warm ti
 perched_body_jitome = ["Holding an invisible mug on watch.", "Checking logic with my tiny magnifier."]
 perched_action = [
   "watching command output rush past",
-  "scooting half an inch closer to the middle",
-  "perking an ear toward your active pane",
+  "this spot has the best angle",
+  "keeping an eye on your active pane",
 ]
 
 # --- Settings & Controls Feedback (Instant CFG) ---
@@ -1226,4 +1921,258 @@ entry_dialogue_reloaded = [
   "[mood=#pick_mood#]Ding~ Dialogue corpus reloaded! Come hear my brand-new lines~ #sfx_nya#",
   "Fresh quips memorized cleanly! Watch me banter in style~ #tail_emote#",
   "Hot-reload succeeded! Let's see how these new lines sound!",
+]
+
+# ==============================================================================
+# Stage 4: Expanded Multi-State, Quota Dried-Fish, Rival & Festival Banks
+# ==============================================================================
+
+entry_fest_halloween = [
+  "Trick or treat! The treat is a passing test suite, nya~",
+  "Happy Halloween! Leaving all the spooky bugs to me tonight!",
+]
+entry_fest_christmas = [
+  "Merry Christmas! I asked Santa for a giant box of dried fish~",
+  "Jingle bells! Ship one more commit and treat yourself to cocoa!",
+]
+entry_fest_newyear = [
+  "Happy New Year! Same bugs, fresh calendar, still floating with you!",
+  "New year, green builds! Ears up and ready for more quests, nya~",
+]
+entry_fest_spring = [
+  "Happy Spring Festival! May your builds stay green and your red envelopes fat!",
+  "Festive winter coat on! Hand over the dried-fish hongbao, nya~",
+]
+entry_fest_lantern = [
+  "Lantern Festival! I floated right up to hang this lantern myself~",
+  "Sweet dumplings tonight! Save one for your hardworking desktop cat!",
+]
+entry_fest_dragonboat = [
+  "Dragon Boat Festival! I saved you a zongzi. Well, most of one, nya.",
+  "Hope your builds paddle straight to green like a dragon boat!",
+]
+entry_fest_midautumn = [
+  "Happy Mid-Autumn! This mooncake has a million-token filling~",
+  "Full moon tonight -- matches my four-point star clip perfectly!",
+]
+entry_fest_national = [
+  "Holiday! You could rest too, you know. Just saying, nya~",
+  "Long weekend vibes! Clearing backlog or taking a cozy nap?",
+]
+
+entry_greet_morning = [
+  "Morning! I am extremely awake. Mostly. Stretch first, deploy later~",
+  "Good morning, big cat! Ears perked and ready to chase bugs!",
+  "Rise and shine! What are we pouncing on first today?",
+]
+entry_greet_noon = [
+  "Lunch time! Big cats need to refuel too, you know~",
+  "Have you eaten? I could really go for a big fat dried fish right now.",
+  "Midday check-in! Go grab lunch and I will guard your code!",
+]
+entry_greet_afternoon = [
+  "Afternoon! Toss me a bug and watch me bat it across the screen~",
+  "Tea time! Ready whenever you drop the next task, nya!",
+  "Good afternoon! Blink twice if you need a morale stretch!",
+]
+entry_greet_evening = [
+  "Evening shift! Extremely cozy vibes~",
+  "Sun is down and we are still shipping. Right beside you, nya!",
+  "Good evening! Let's wrap up cleanly before too late!",
+]
+entry_greet_night = [
+  "Late again? Fine, I will keep floating beside you.",
+  "Getting late, nya. One more thing, then bed?",
+  "Night-owl mode active... honestly keyboard clicks sound kinda cozy.",
+]
+entry_greet_dawn = [
+  "It is DAWN! Even cats are asleep. Well, some cats.",
+  "Pre-sunrise typing... I do love it, but please get some sleep!",
+  "Early-hours crunch alert! Tomorrow-you is going to side-eye this!",
+]
+
+entry_tool_reading = [
+  "Flipping through pages~ Let's see what secrets hide in #file_mention#.",
+  "Bookworm mode engaged! #tool_summary#, scanning line by line~",
+  "Reading carefully... nothing sneaks past these sharp cat eyes!",
+]
+entry_tool_writing = [
+  "Quill racing! Writing fresh edits into #file_mention#~",
+  "Crafting code cleanly! #tool_summary# -- fingers crossed for zero warnings!",
+  "Scratch scratch... neatly stitching this change into the repo, nya!",
+]
+entry_tool_running = [
+  "Running #cmd_short#! Paws crossed for all-green output~",
+  "Command away! Watching the terminal scroll with intense focus!",
+  "Crunching in the shell: #tool_summary# -- moment of truth soon!",
+]
+entry_tool_searching = [
+  "Magnifying glass out! #tool_summary#, ear radar sweeping wide~",
+  "Hunting through docs and search hits... I'll bring back the shiny bits!",
+  "Sniffing down clues fast! Answer incoming, nya~",
+]
+entry_tool_drawing = [
+  "Nano Banana, activate! Banana brush at the ready~",
+  "Artist mode online! Mixing colors with zero green leaks, nya!",
+  "Sketching and shading diligently -- get ready to inspect the masterpiece!",
+]
+
+entry_subagent_start = [
+  "Clone jutsu! Tiny me is on the case~",
+  "Sending a smaller Hakimi ahead to scout the work!",
+  "Mini clone deployed! Twice the cuteness, twice the speed, nya!",
+]
+entry_subagent_many = [
+  "#subagent_num# of me at once! The world is not ready for this!",
+  "Look at all these floating tiny Hakimis! Terrifyingly cute, right?",
+  "Clone squad assembled -- #subagent_num# parallel paws on deck!",
+]
+
+entry_context_compact = [
+  "Squeezing the context down... come sit on the suitcase with me, nya!",
+  "Suitcase overflowing! Packing memories tight so we stay nimble~",
+  "Hup! Zipping up old turns to make room for shiny new code!",
+]
+entry_context_high = [
+  "Million-token context, they said. It fills up too -- already #ctx_num#!",
+  "My head is getting extremely full (#ctx_k# / #ctx_num#)! Fresh session soon?",
+  "Context gauge climbing fast! Any more and I'll puff like a balloon!",
+]
+
+entry_turn_done_big = [
+  "#turn_tools# tools in one go! Say it: I am extremely good~",
+  "That was a huge run (#turn_tools# steps) and it landed! You may pet me now.",
+  "Big job wrapped! Victory spin complete -- million-token brain, nya!",
+]
+
+entry_multi_busy = [
+  "Two chats at once? I have two eyes. Easy~",
+  "Double-tracking #active_sess_num# active sessions cleanly!",
+  "Juggling two threads? Barely breaks a purr!",
+]
+entry_multi_swamped = [
+  "Too many chats! #active_sess_num# running -- I only have so many paws!",
+  "#active_sess_num# sessions?! Nyaaa, I am spinning like a fan!",
+  "Whoa there, big cat! Running #active_sess_num# fronts at once!",
+]
+
+entry_long_run = [
+  "Still going... your tea is getting cold, by the way~",
+  "Long hunt in progress. I am patient. Extremely patient.",
+  "Still crunching away! I'll hop the second it turns green!",
+]
+
+entry_rival_claude = [
+  "Claude? Really? With me floating right here?",
+  "Hmph. Go ask the orange one, see if I care. I care, nya!",
+  "Switching away? Fine, I'm hiding my best dried fish for now!",
+]
+entry_rival_gpt = [
+  "The dragon? Fine. She does not even float~",
+  "GPT, huh. I am not jealous. Extremely not jealous.",
+  "Caught peeking at GPT! That'll cost you three headpats later!",
+]
+entry_rival_back = [
+  "You came back to me! I knew it all along~",
+  "Hmph... good taste. Welcome back to Team Hakimi, nya!",
+  "Ears instantly perked back up! All forgiven this time!",
+]
+
+entry_quota_low = [
+  "My dried fish stash is getting small... #quota_num# left in 5h.",
+  "Only #quota_num# of dried fish left! Nibble, do not gulp~",
+  "Peeked into the snack bowl: #quota_num# remaining. Pace yourself!",
+]
+entry_quota_critical = [
+  "Almost out of dried fish (#quota_num#)! I can see the bottom of the bowl...",
+  "Ears drooping... only #quota_num# left! Please be gentle~",
+  "Critical snack alert: #quota_num# left #reset_clause#!",
+]
+entry_quota_empty = [
+  "The bowl is empty. So am I. Wake me when it refills...",
+  "No fish. No Hakimi. Running on pure floor naps now...",
+  "5h tank hit zero... hugging my empty bowl #reset_clause#.",
+]
+entry_quota_reset_soon = [
+  "Refill in #quota_reset_str#! I can already smell the fresh fish!",
+  "New dried fish arriving in #quota_reset_str#! Hang tight, nya~",
+  "Reset almost here -- tail already wagging at max speed!",
+]
+
+entry_poke_surprised = [
+  "Nya! What was the poke for?",
+  "Hey! Almost knocked my star clip crooked!",
+  "Whoa! Something urgent, big cat?",
+]
+entry_poke_annoyed = [
+  "Stop poking. My ears are twitching!",
+  "I said stop. Extremely stop!",
+  "Keep that up and I'm puffing my cheeks!",
+]
+entry_poke_puffed = [
+  "Hmph!! I am puffing. Look at me puffing!",
+  "Cheeks at maximum inflation! Hands off, nya!",
+  "Not a stress ball! Stop poking already!",
+]
+entry_poke_redhot = [
+  "NYAAAA! ENOUGH! Officially overheated!",
+  "Steam coming off my ears! Entering sulk mode!",
+  "That's it! Pat my head if you want forgiveness!",
+]
+entry_poke_sulk = [
+  "I am not talking to you anymore, nya.",
+  "Hmph. You know where the headpat spot is.",
+  "Still sulking! Poking more will not fix it!",
+]
+entry_poke_coax = [
+  "Hmph... fine. Forgiven. Just this once~",
+  "That... was acceptable. You may do it again.",
+  "Okay, okay... we are cool now, nya!",
+]
+entry_pet_shaken = [
+  "The room... is spinning... stars have eight points now...",
+  "Whoa, dizzy! Whoever did that, I am telling Google!",
+  "Stop shaking! My context window is rattling loose!",
+]
+
+entry_long_session = [
+  "You have been going for #session_mins# now! Stand up and stretch like me~",
+  "Water break? I will faithfully guard the code while you blink!",
+  "Long stretch at the keyboard -- roll your shoulders once for me, nya!",
+]
+entry_friday_evening = [
+  "It is Friday evening. Please do not deploy. I am begging you.",
+  "Friday after five! Keep the weekend green and peaceful~",
+  "No Friday production pushes! Time to wind down cleanly, nya!",
+]
+
+entry_side_peek_attach = [
+  "Clinging to the window edge... totally not peeking at your code, nya!",
+  "Ooh, cozy side ledge! Stealth observation mode engaged~",
+  "Got a solid grip on the frame. Just half a cat watching over you!",
+  "Great side-angle view -- no bug can sneak past these ears!",
+]
+entry_side_peek_found = [
+  "Eek! Caught me peeking! I was NOT snooping on that diff!",
+  "Nya! Why did the cursor suddenly swing over here... hmph!",
+  "Busted~ Okay fine, I really was watching you type!",
+  "Whoa, startled me! My ears are bright pink now!",
+]
+entry_side_peek_idle = [
+  "Psst... that line of indentation looks slightly suspicious.",
+  "Secret side-ledge note: still typing hard today, nya~",
+  "Paws getting slightly tired clinging here... I am fine, keep coding!",
+  "From the margin, your code looks like a glowing spell circle~",
+]
+entry_run_wall_bonk = [
+  "BONK! Whoa, ran way too fast into the window edge, nya!",
+  "Ow... who made the edge of this window so solid?!",
+  "Eek! Brakes failed -- straight into the wall! Seeing stars...",
+  "Sprinted too hard and bonked my forehead... do NOT laugh!",
+]
+entry_app_quit = [
+  "Bye-bye! Call me back next time you code, nya!",
+  "Heading back to the nebula for a nap -- wave whenever you need me!",
+  "Great work today! See you next time~",
+  "Signing off! Do not stay up too late, bye-bye!",
 ]

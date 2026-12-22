@@ -32,6 +32,11 @@ pub const KNOWN_TRANSIENT_SYMBOLS: &[&str] = &[
     "step_progress",
     "focus_text",
     "tool_summary",
+    "turn_tools",
+    "active_sess_num",
+    "subagent_num",
+    "session_mins",
+    "tool_cat_label",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -842,6 +847,39 @@ impl GrammarRequest {
             })],
         );
 
+        let turn_tools = bag.get_num("turn_tool_count").unwrap_or(0.0).round() as u32;
+        transient_rules.insert(
+            "turn_tools".into(),
+            vec![CompiledChoice::literal(turn_tools.max(1).to_string())],
+        );
+        let active_sess = bag.get_num("active_sessions").unwrap_or(1.0).round() as u32;
+        transient_rules.insert(
+            "active_sess_num".into(),
+            vec![CompiledChoice::literal(active_sess.max(1).to_string())],
+        );
+        let subagents = bag.get_num("subagent_count").unwrap_or(1.0).round() as u32;
+        transient_rules.insert(
+            "subagent_num".into(),
+            vec![CompiledChoice::literal(subagents.max(1).to_string())],
+        );
+        let sess_mins = bag.get_num("session_mins").unwrap_or(0.0).round() as u32;
+        transient_rules.insert(
+            "session_mins".into(),
+            vec![CompiledChoice::literal(format!("{sess_mins} 分钟"))],
+        );
+        let cat_zh = match bag.get_str("tool_category").unwrap_or("") {
+            "reading" => "读代码",
+            "writing" => "写代码",
+            "running" => "跑命令",
+            "searching" => "搜资料",
+            "drawing" => "画图",
+            "delegating" => "派分身",
+            "compacting" => "压上下文",
+            "asking" => "等你拍板",
+            _ => "忙活",
+        };
+        transient_rules.insert("tool_cat_label".into(), vec![CompiledChoice::literal(cat_zh)]);
+
         Self {
             transient_rules,
             initial_vars,
@@ -1098,6 +1136,39 @@ impl GrammarRequest {
             localize_live_status(tool_sum, Lang::En)
         };
         transient_rules.insert("tool_summary".into(), vec![CompiledChoice::literal(tool_en)]);
+
+        let turn_tools = bag.get_num("turn_tool_count").unwrap_or(0.0).round() as u32;
+        transient_rules.insert(
+            "turn_tools".into(),
+            vec![CompiledChoice::literal(turn_tools.max(1).to_string())],
+        );
+        let active_sess = bag.get_num("active_sessions").unwrap_or(1.0).round() as u32;
+        transient_rules.insert(
+            "active_sess_num".into(),
+            vec![CompiledChoice::literal(active_sess.max(1).to_string())],
+        );
+        let subagents = bag.get_num("subagent_count").unwrap_or(1.0).round() as u32;
+        transient_rules.insert(
+            "subagent_num".into(),
+            vec![CompiledChoice::literal(subagents.max(1).to_string())],
+        );
+        let sess_mins = bag.get_num("session_mins").unwrap_or(0.0).round() as u32;
+        transient_rules.insert(
+            "session_mins".into(),
+            vec![CompiledChoice::literal(format!("{sess_mins}m"))],
+        );
+        let cat_en = match bag.get_str("tool_category").unwrap_or("") {
+            "reading" => "reading code",
+            "writing" => "writing code",
+            "running" => "running commands",
+            "searching" => "searching",
+            "drawing" => "drawing",
+            "delegating" => "delegating",
+            "compacting" => "compacting",
+            "asking" => "waiting on you",
+            _ => "working",
+        };
+        transient_rules.insert("tool_cat_label".into(), vec![CompiledChoice::literal(cat_en)]);
 
         Self {
             transient_rules,

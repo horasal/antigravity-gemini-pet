@@ -1,3 +1,6 @@
+use crate::puppet::mesh_rig::{
+    MeshBehaviorInput, MeshDrawCall, MeshRigController, MeshTextureUpload, MeshVertex,
+};
 use crate::puppet::spring::SecondOrderSpring;
 use crate::puppet::{DrawQuad, PET_ANCHOR_X, PET_SEAT_Y, PetHitZone, PuppetAssets};
 use crate::rig_schema::{BoneParent, BonesConfig, PartSpec};
@@ -65,6 +68,25 @@ pub struct Particle {
     pub size: f32,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct CutoutMoodInput {
+    pub tool_category: String,
+    pub quota_mood: String,
+    pub is_sulking: bool,
+    pub is_late_night: bool,
+    pub is_talking: bool,
+    pub subagent_count: usize,
+    pub side_peek_cursor_near: bool,
+    pub farewell_progress: Option<f32>,
+}
+
+#[derive(Debug, Clone)]
+struct CutoutMeshPartMeta {
+    role: String,
+    tex_w: f32,
+    tex_h: f32,
+}
+
 pub struct PuppetController {
     time: f32,
     breath_phase: f32,
@@ -83,9 +105,15 @@ pub struct PuppetController {
     prop_alpha: f32,
     blink_timer: f32,
     blink_duration: f32,
+    double_blink_pending: bool,
     ear_flick_timer: f32,
     ear_flick_side: i8,
     ear_flick_dur: f32,
+    shudder_remaining: f32,
+    dizzy_remaining: f32,
+    dizzy_star_accum: f32,
+    poke_shake_remaining: f32,
+    cutout_mood: CutoutMoodInput,
     part_springs: HashMap<String, SecondOrderSpring>,
     squash_spring: SecondOrderSpring,
     drag_swing_spring: SecondOrderSpring,
@@ -95,6 +123,11 @@ pub struct PuppetController {
     sleep_zzz_accum: f32,
     work_star_accum: f32,
     last_quads: Vec<DrawQuad>,
+    last_cutout_meshes: Vec<MeshDrawCall>,
+    prev_cutout_mode: Option<u8>,
+    prev_cutout_meshes: Vec<MeshDrawCall>,
+    pose_crossfade: f32,
+    mesh_ctrl: Option<MeshRigController>,
 }
 
 impl PuppetController {
@@ -108,6 +141,7 @@ impl PuppetController {
                 );
             }
         }
+        let mesh_ctrl = assets.mesh_assets.as_ref().map(|_| MeshRigController::new());
         Self {
             time: 0.0,
             breath_phase: 0.0,
@@ -126,9 +160,15 @@ impl PuppetController {
             prop_alpha: 0.0,
             blink_timer: 3.2,
             blink_duration: 0.0,
+            double_blink_pending: false,
             ear_flick_timer: 2.6,
             ear_flick_side: 1,
             ear_flick_dur: 0.0,
+            shudder_remaining: 0.0,
+            dizzy_remaining: 0.0,
+            dizzy_star_accum: 0.0,
+            poke_shake_remaining: 0.0,
+            cutout_mood: CutoutMoodInput::default(),
             part_springs,
             squash_spring: SecondOrderSpring::new(3.4, 0.42, 1.1, 1.0),
             drag_swing_spring: SecondOrderSpring::new(2.2, 0.32, 0.85, 0.0),
@@ -138,10 +178,252 @@ impl PuppetController {
             sleep_zzz_accum: 0.0,
             work_star_accum: 0.0,
             last_quads: Vec::new(),
+            last_cutout_meshes: Vec::new(),
+            prev_cutout_mode: None,
+            prev_cutout_meshes: Vec::new(),
+            pose_crossfade: 1.0,
+            mesh_ctrl,
         }
     }
 
+    pub fn is_mesh(&self) -> bool {
+        self.mesh_ctrl.is_some()
+    }
+
+    pub fn trigger_mesh_override(&mut self, state: &str, duration_secs: f32, gesture: Option<&'static str>) {
+        if let Some(mc) = &mut self.mesh_ctrl {
+            mc.override_state(state, duration_secs, gesture);
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn trigger_mesh_gesture(&mut self, gesture: &'static str) {
+        if let Some(mc) = &mut self.mesh_ctrl {
+            mc.play_gesture(gesture);
+        }
+    }
+
+    pub fn set_cutout_mood(&mut self, mood: CutoutMoodInput) {
+        self.cutout_mood = mood;
+    }
+
+    pub fn trigger_cutout_farewell(&mut self) {
+        if self.mesh_ctrl.is_some() {
+            return;
+        }
+        self.squash_spring.impulse(-1.6);
+        for i in 0..4 {
+            let spread = (i as f32 - 1.5) * 18.0;
+            self.particles.push(Particle {
+                kind: if i % 2 == 0 {
+                    ParticleKind::Heart
+                } else {
+                    ParticleKind::Star
+                },
+                pos: [PET_ANCHOR_X + spread, PET_SEAT_Y - 142.0 - (i as f32 * 4.0)],
+                vel: [spread * 0.4, -38.0 - (i as f32 * 5.0)],
+                age: 0.0,
+                lifetime: 1.25,
+                size: 13.0,
+            });
+        }
+    }
+
+    pub fn trigger_cutout_poke(&mut self, event: &str) {
+        if self.mesh_ctrl.is_some() {
+            return;
+        }
+        match event {
+            "PokeSurprised" => {
+                self.trigger_bounce(1.8);
+                for (id, s) in &mut self.part_springs {
+                    if id.contains("ear") || id == "ahoge" {
+                        s.impulse(75.0);
+                    }
+                }
+                for i in 0..2 {
+                    let spread = (i as f32 - 0.5) * 32.0;
+                    self.particles.push(Particle {
+                        kind: ParticleKind::Star,
+                        pos: [PET_ANCHOR_X + spread, PET_SEAT_Y - 142.0],
+                        vel: [spread * 0.45, -36.0],
+                        age: 0.0,
+                        lifetime: 0.85,
+                        size: 11.5,
+                    });
+                }
+            }
+            "PokeAnnoyed" => {
+                self.poke_shake_remaining = 0.45;
+                if let Some(h) = self.part_springs.get_mut("head_plate") {
+                    h.impulse(95.0);
+                }
+                for (id, s) in &mut self.part_springs {
+                    if id == "ear_left" {
+                        s.impulse(-85.0);
+                    } else if id == "ear_right" {
+                        s.impulse(85.0);
+                    }
+                }
+            }
+            "PokePuffed" => {
+                self.squash_spring.impulse(-2.2);
+                self.poke_shake_remaining = 0.35;
+                for (id, s) in &mut self.part_springs {
+                    if id == "ear_left" {
+                        s.impulse(-95.0);
+                    } else if id == "ear_right" {
+                        s.impulse(95.0);
+                    }
+                }
+            }
+            "PokeRedhot" => {
+                self.shudder_remaining = 1.6;
+                self.squash_spring.impulse(2.4);
+                for (id, s) in &mut self.part_springs {
+                    let dir = if id.contains("left") { -1.0 } else { 1.0 };
+                    if id.contains("ear") || id == "ahoge" || id.contains("hair_lock") {
+                        s.impulse(120.0 * dir);
+                    }
+                }
+                for i in 0..5 {
+                    let spread = (i as f32 - 2.0) * 18.0;
+                    self.particles.push(Particle {
+                        kind: ParticleKind::Star,
+                        pos: [PET_ANCHOR_X + spread, PET_SEAT_Y - 148.0],
+                        vel: [spread * 0.7, -46.0],
+                        age: 0.0,
+                        lifetime: 0.95,
+                        size: 12.5,
+                    });
+                }
+            }
+            "PokeSulk" => {
+                self.squash_spring.impulse(-0.9);
+                for (id, s) in &mut self.part_springs {
+                    if id == "ear_left" {
+                        s.impulse(-55.0);
+                    } else if id == "ear_right" {
+                        s.impulse(55.0);
+                    }
+                }
+            }
+            "PokeCoax" => {
+                self.shudder_remaining = 0.0;
+                self.dizzy_remaining = 0.0;
+                self.poke_shake_remaining = 0.0;
+                self.squash_spring.impulse(-1.6);
+                for i in 0..6 {
+                    let spread = (i as f32 - 2.5) * 14.0;
+                    self.particles.push(Particle {
+                        kind: ParticleKind::Heart,
+                        pos: [PET_ANCHOR_X + spread, PET_SEAT_Y - 150.0 - (i as f32 * 5.0)],
+                        vel: [spread * 0.35, -36.0 - (i as f32 * 4.0)],
+                        age: 0.0,
+                        lifetime: 1.35,
+                        size: 13.0,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn trigger_cutout_shaken(&mut self) {
+        if self.mesh_ctrl.is_some() {
+            return;
+        }
+        self.dizzy_remaining = 3.2;
+        self.dizzy_star_accum = 0.0;
+        self.squash_spring.impulse(2.2);
+        for i in 0..4 {
+            let ang = (i as f32) * (TAU * 0.25);
+            self.particles.push(Particle {
+                kind: ParticleKind::Star,
+                pos: [
+                    PET_ANCHOR_X + ang.cos() * 34.0,
+                    PET_SEAT_Y - 154.0 + ang.sin() * 10.0,
+                ],
+                vel: [ang.cos() * 16.0, -34.0],
+                age: 0.0,
+                lifetime: 1.15,
+                size: 12.0,
+            });
+        }
+    }
+
+    pub fn draw_meshes(&self) -> &[MeshDrawCall] {
+        if let Some(mc) = &self.mesh_ctrl {
+            mc.draw_calls()
+        } else {
+            &self.last_cutout_meshes
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_mesh(
+        &mut self,
+        dt: f32,
+        posture: PetPosture,
+        activity: PetActivity,
+        cursor_rel: [f32; 2],
+        drag_vx: f32,
+        input: &MeshBehaviorInput,
+        assets: &mut PuppetAssets,
+        pet_scale: f32,
+    ) -> (Vec<MeshTextureUpload>, Vec<String>) {
+        let dt = dt.clamp(0.001, 0.15);
+        self.time += dt;
+        self.bounce_cooldown = (self.bounce_cooldown - dt).max(0.0);
+
+        for p in &mut self.particles {
+            p.age += dt;
+            p.pos[0] += p.vel[0] * dt;
+            p.pos[1] += p.vel[1] * dt;
+        }
+        self.particles.retain(|p| p.age < p.lifetime);
+
+        if activity == PetActivity::Sleeping {
+            self.sleep_zzz_accum += dt;
+            if self.sleep_zzz_accum >= 1.15 {
+                self.sleep_zzz_accum = 0.0;
+                self.particles.push(Particle {
+                    kind: ParticleKind::Zzz,
+                    pos: [PET_ANCHOR_X + 36.0, PET_SEAT_Y - 122.0],
+                    vel: [10.0, -24.0],
+                    age: 0.0,
+                    lifetime: 1.8,
+                    size: 15.0,
+                });
+            }
+        } else if activity == PetActivity::Working {
+            self.work_star_accum += dt;
+            if self.work_star_accum >= 0.55 {
+                self.work_star_accum = 0.0;
+                let phase = (self.time * 3.7).sin();
+                self.particles.push(Particle {
+                    kind: ParticleKind::Star,
+                    pos: [PET_ANCHOR_X - 54.0 + phase * 20.0, PET_SEAT_Y - 108.0],
+                    vel: [phase * 8.0, -26.0],
+                    age: 0.0,
+                    lifetime: 0.9,
+                    size: 11.0,
+                });
+            }
+        }
+
+        if let (Some(mc), Some(ma)) = (&mut self.mesh_ctrl, &mut assets.mesh_assets) {
+            mc.update(dt, posture, activity, cursor_rel, drag_vx, input, ma, pet_scale);
+            self.last_quads.clear();
+            return ma.take_gpu_sync();
+        }
+        (Vec::new(), Vec::new())
+    }
+
     pub fn trigger_bounce(&mut self, vel: f32) {
+        if let Some(mc) = &mut self.mesh_ctrl {
+            mc.play_gesture(if vel < -2.0 { "bounce" } else { "hop" });
+        }
         self.squash_spring.impulse(vel);
         for (id, s) in &mut self.part_springs {
             let dir = if id.contains("left") { -1.0 } else { 1.0 };
@@ -158,6 +440,9 @@ impl PuppetController {
     }
 
     pub fn trigger_headpat(&mut self) {
+        if let Some(mc) = &mut self.mesh_ctrl {
+            mc.override_state("petted", 2.8, Some("nod"));
+        }
         self.squash_spring.impulse(-1.4);
         for (id, s) in &mut self.part_springs {
             if id.contains("ear") || id == "ahoge" || id == "tail" || id.contains("hair_lock") {
@@ -182,6 +467,9 @@ impl PuppetController {
     }
 
     pub fn trigger_tail_poke(&mut self) {
+        if let Some(mc) = &mut self.mesh_ctrl {
+            mc.play_gesture("tailSwish");
+        }
         self.squash_spring.impulse(2.0);
         if let Some(t) = self.part_springs.get_mut("tail") {
             t.impulse(145.0);
@@ -203,6 +491,9 @@ impl PuppetController {
     }
 
     pub fn trigger_startled_burst(&mut self) {
+        if let Some(mc) = &mut self.mesh_ctrl {
+            mc.override_state("surprised", 1.8, Some("gasp"));
+        }
         self.squash_spring.impulse(2.6);
         for (id, s) in &mut self.part_springs {
             let dir = if id.contains("left") { -1.0 } else { 1.0 };
@@ -236,8 +527,17 @@ impl PuppetController {
     }
 
     pub fn has_active_impulse(&self) -> bool {
+        if let Some(mc) = &self.mesh_ctrl {
+            if mc.has_active_impulse() {
+                return true;
+            }
+        }
         self.blink_duration > 0.0
             || self.ear_flick_dur > 0.0
+            || self.pose_crossfade < 0.99
+            || self.shudder_remaining > 0.0
+            || self.dizzy_remaining > 0.0
+            || self.poke_shake_remaining > 0.0
             || (self.squash_spring.value() - 1.0).abs() > 0.015
             || self.squash_spring.velocity().abs() > 0.12
             || self.drag_swing_spring.value().abs() > 0.8
@@ -265,6 +565,13 @@ impl PuppetController {
         let dt = dt.clamp(0.001, 0.15);
         self.time += dt;
         self.bounce_cooldown = (self.bounce_cooldown - dt).max(0.0);
+        self.shudder_remaining = (self.shudder_remaining - dt).max(0.0);
+        self.dizzy_remaining = (self.dizzy_remaining - dt).max(0.0);
+        self.poke_shake_remaining = (self.poke_shake_remaining - dt).max(0.0);
+
+        let low_energy = matches!(self.cutout_mood.quota_mood.as_str(), "critical" | "empty")
+            || self.cutout_mood.is_sulking
+            || (self.cutout_mood.is_late_night && activity == PetActivity::Idle);
 
         // Smooth frequency targets + continuous phase accumulation prevent hook transition snaps
         let target_breath_speed = match (activity, motion) {
@@ -273,7 +580,7 @@ impl PuppetController {
             (PetActivity::Working, _) => 3.2,
             _ => 2.4,
         };
-        let target_tail_speed = match motion {
+        let mut target_tail_speed = match motion {
             MotionStyle::WindowDropStartled => 20.0,
             MotionStyle::WindowDropGlide { .. } => 12.0,
             MotionStyle::Walk { .. } => 8.0,
@@ -293,6 +600,9 @@ impl PuppetController {
                 PetActivity::Idle => 2.1,
             },
         };
+        if low_energy {
+            target_tail_speed *= 0.6;
+        }
         let target_gait_speed = match motion {
             MotionStyle::WindowDropStartled => 28.0,
             MotionStyle::WindowDropGlide { .. } => 14.0,
@@ -315,13 +625,16 @@ impl PuppetController {
                 _ => 2.4,
             },
         };
-        let target_orbit_speed = match (motion, activity) {
+        let mut target_orbit_speed = match (motion, activity) {
             (MotionStyle::WindowDropGlide { .. }, _) => 4.0,
             (MotionStyle::TinkerHud { .. }, _) => 3.6,
             (MotionStyle::WorkAction { .. }, _) => 3.2,
             (_, PetActivity::Working) => 3.2,
             _ => 1.8,
         };
+        if self.cutout_mood.subagent_count > 0 {
+            target_orbit_speed += 1.4;
+        }
         let s_alpha = 1.0 - (-dt * 6.5).exp();
         self.breath_speed += (target_breath_speed - self.breath_speed) * s_alpha;
         self.tail_speed += (target_tail_speed - self.tail_speed) * s_alpha;
@@ -377,14 +690,48 @@ impl PuppetController {
 
         let desired_prop: Option<&'static str> = match motion {
             MotionStyle::TinkerHud { .. } => Some("wrench"),
+            MotionStyle::PlayWindowButtons => Some("magnifier"),
+            MotionStyle::PlayTeaBreak => Some("teacup"),
+            _ if activity == PetActivity::Working => match self.cutout_mood.tool_category.as_str() {
+                "writing" => Some("quill_pad"),
+                "reading" | "searching" => Some("magnifier"),
+                "running" => {
+                    if assets.rig.props.contains_key("terminal") {
+                        Some("terminal")
+                    } else {
+                        Some("wrench")
+                    }
+                }
+                "drawing" => {
+                    if assets.rig.props.contains_key("paintbrush") {
+                        Some("paintbrush")
+                    } else {
+                        Some("quill_pad")
+                    }
+                }
+                "delegating" => {
+                    if assets.rig.props.contains_key("beacon") {
+                        Some("beacon")
+                    } else {
+                        Some("quill_pad")
+                    }
+                }
+                _ => match motion {
+                    MotionStyle::WorkAction {
+                        variant: WorkVariant::HologramPad,
+                    } => Some("quill_pad"),
+                    MotionStyle::WorkAction {
+                        variant: WorkVariant::InspectCode,
+                    } => Some("magnifier"),
+                    _ => None,
+                },
+            },
             MotionStyle::WorkAction {
                 variant: WorkVariant::HologramPad,
             } => Some("quill_pad"),
             MotionStyle::WorkAction {
                 variant: WorkVariant::InspectCode,
-            }
-            | MotionStyle::PlayWindowButtons => Some("magnifier"),
-            MotionStyle::PlayTeaBreak => Some("teacup"),
+            } => Some("magnifier"),
             _ => None,
         };
         if self.active_prop == desired_prop {
@@ -404,15 +751,24 @@ impl PuppetController {
             self.active_prop = desired_prop;
         }
 
-        // Natural blink
+        // Natural single/double blink
         if activity != PetActivity::Sleeping {
             if self.blink_duration > 0.0 {
                 self.blink_duration -= dt;
+                if self.blink_duration <= 0.0 && self.double_blink_pending {
+                    self.double_blink_pending = false;
+                    self.blink_timer = 0.14;
+                }
             } else {
                 self.blink_timer -= dt;
                 if self.blink_timer <= 0.0 {
                     self.blink_duration = 0.13;
-                    self.blink_timer = 3.5 + (self.time.sin().abs() * 2.5);
+                    if (self.time * 13.37).sin().abs() < 0.22 {
+                        self.double_blink_pending = true;
+                        self.blink_timer = 0.14;
+                    } else {
+                        self.blink_timer = 3.5 + (self.time.sin().abs() * 2.5);
+                    }
                 }
             }
         }
@@ -518,50 +874,74 @@ impl PuppetController {
                         };
                         a
                     }
-                    "ear_left" => match motion {
-                        MotionStyle::WindowDropStartled => -24.0,
-                        MotionStyle::WindowDropGlide { .. } => -15.0 + gait_sin * 6.0,
-                        MotionStyle::PlayIcon => -6.0 + gait_sin * 9.0,
-                        MotionStyle::PlayStartMenu => 6.0 + gait_sin * 7.0,
-                        MotionStyle::PlayTray => gait_sin * 10.0,
-                        MotionStyle::PlayWindowButtons => -5.0 + gait_sin * 4.0,
-                        MotionStyle::PlayWindowTitle => 5.0 + gait_sin * 6.0,
-                        MotionStyle::PlayTeaBreak => (breath_sin * 3.0) - 2.0,
-                        MotionStyle::PushHud { push_side, .. } => push_side * 5.0 - 4.0,
-                        MotionStyle::PullHud { move_dir, .. } => move_dir * 4.0 - 3.0,
-                        MotionStyle::TinkerHud { hud_side, .. } => hud_side * 4.0 + gait_sin * 5.0,
-                        _ => {
-                            let base = (breath_sin * 2.5) + self.look_x.value() * 5.5;
-                            match activity {
-                                PetActivity::ErrorShock => -20.0,
-                                PetActivity::Happy => 8.0 + gait_sin * 4.0,
-                                PetActivity::Playing => gait_sin * 7.0,
-                                _ => base,
+                    "ear_left" => {
+                        let base = match motion {
+                            MotionStyle::WindowDropStartled => -24.0,
+                            MotionStyle::WindowDropGlide { .. } => -15.0 + gait_sin * 6.0,
+                            MotionStyle::PlayIcon => -6.0 + gait_sin * 9.0,
+                            MotionStyle::PlayStartMenu => 6.0 + gait_sin * 7.0,
+                            MotionStyle::PlayTray => gait_sin * 10.0,
+                            MotionStyle::PlayWindowButtons => -5.0 + gait_sin * 4.0,
+                            MotionStyle::PlayWindowTitle => 5.0 + gait_sin * 6.0,
+                            MotionStyle::PlayTeaBreak => (breath_sin * 3.0) - 2.0,
+                            MotionStyle::PushHud { push_side, .. } => push_side * 5.0 - 4.0,
+                            MotionStyle::PullHud { move_dir, .. } => move_dir * 4.0 - 3.0,
+                            MotionStyle::TinkerHud { hud_side, .. } => hud_side * 4.0 + gait_sin * 5.0,
+                            _ => {
+                                let b = (breath_sin * 2.5) + self.look_x.value() * 5.5;
+                                match activity {
+                                    PetActivity::ErrorShock => -20.0,
+                                    PetActivity::Happy => 8.0 + gait_sin * 4.0,
+                                    PetActivity::Playing => gait_sin * 7.0,
+                                    _ => b,
+                                }
                             }
-                        }
-                    },
-                    "ear_right" => match motion {
-                        MotionStyle::WindowDropStartled => 24.0,
-                        MotionStyle::WindowDropGlide { .. } => 15.0 - gait_sin * 6.0,
-                        MotionStyle::PlayIcon => 6.0 - gait_sin * 9.0,
-                        MotionStyle::PlayStartMenu => -6.0 - gait_sin * 7.0,
-                        MotionStyle::PlayTray => (self.gait_phase + 0.8).sin() * 10.0,
-                        MotionStyle::PlayWindowButtons => 5.0 - gait_sin * 4.0,
-                        MotionStyle::PlayWindowTitle => -5.0 - gait_sin * 6.0,
-                        MotionStyle::PlayTeaBreak => -(breath_sin * 3.0) + 2.0,
-                        MotionStyle::PushHud { push_side, .. } => push_side * 5.0 + 4.0,
-                        MotionStyle::PullHud { move_dir, .. } => move_dir * 4.0 + 3.0,
-                        MotionStyle::TinkerHud { hud_side, .. } => hud_side * 4.0 - gait_sin * 5.0,
-                        _ => {
-                            let base = -(breath_sin * 2.5) + self.look_x.value() * 5.5;
-                            match activity {
-                                PetActivity::ErrorShock => 20.0,
-                                PetActivity::Happy => -8.0 - gait_sin * 4.0,
-                                PetActivity::Playing => -gait_sin * 7.0,
-                                _ => base,
+                        };
+                        let mood_adj = if self.shudder_remaining > 0.0 {
+                            -22.0
+                        } else if low_energy {
+                            -8.0
+                        } else if self.cutout_mood.is_talking {
+                            4.5
+                        } else {
+                            0.0
+                        };
+                        base + mood_adj
+                    }
+                    "ear_right" => {
+                        let base = match motion {
+                            MotionStyle::WindowDropStartled => 24.0,
+                            MotionStyle::WindowDropGlide { .. } => 15.0 - gait_sin * 6.0,
+                            MotionStyle::PlayIcon => 6.0 - gait_sin * 9.0,
+                            MotionStyle::PlayStartMenu => -6.0 - gait_sin * 7.0,
+                            MotionStyle::PlayTray => (self.gait_phase + 0.8).sin() * 10.0,
+                            MotionStyle::PlayWindowButtons => 5.0 - gait_sin * 4.0,
+                            MotionStyle::PlayWindowTitle => -5.0 - gait_sin * 6.0,
+                            MotionStyle::PlayTeaBreak => -(breath_sin * 3.0) + 2.0,
+                            MotionStyle::PushHud { push_side, .. } => push_side * 5.0 + 4.0,
+                            MotionStyle::PullHud { move_dir, .. } => move_dir * 4.0 + 3.0,
+                            MotionStyle::TinkerHud { hud_side, .. } => hud_side * 4.0 - gait_sin * 5.0,
+                            _ => {
+                                let b = -(breath_sin * 2.5) + self.look_x.value() * 5.5;
+                                match activity {
+                                    PetActivity::ErrorShock => 20.0,
+                                    PetActivity::Happy => -8.0 - gait_sin * 4.0,
+                                    PetActivity::Playing => -gait_sin * 7.0,
+                                    _ => b,
+                                }
                             }
-                        }
-                    },
+                        };
+                        let mood_adj = if self.shudder_remaining > 0.0 {
+                            22.0
+                        } else if low_energy {
+                            8.0
+                        } else if self.cutout_mood.is_talking {
+                            -4.5
+                        } else {
+                            0.0
+                        };
+                        base + mood_adj
+                    }
                     "clip" => (self.breath_phase + 0.8).sin() * 4.0 + self.look_x.value() * 3.5,
                     "hat" => {
                         let base = breath_sin * 0.45;
@@ -697,7 +1077,11 @@ impl PuppetController {
                                 }
                         }
                     },
-                    "arm_right" => match motion {
+                    "arm_right" => {
+                        if self.cutout_mood.farewell_progress.is_some() {
+                            -48.0 + (self.time * 14.0).sin() * 24.0
+                        } else {
+                            match motion {
                         MotionStyle::PushHud { push_side, .. } => {
                             -push_side * 30.0 + (self.gait_phase + 0.5).sin() * 7.0
                         }
@@ -738,7 +1122,9 @@ impl PuppetController {
                                     _ => 0.0,
                                 }
                         }
-                    },
+                            }
+                        }
+                    }
                     "sit_leg_left" => {
                         let amp = match (motion, activity) {
                             (MotionStyle::PlayDangle, _) => 17.0,
@@ -903,7 +1289,74 @@ impl PuppetController {
             }
         }
 
-        self.last_quads = self.build_draw_quads(
+        if self.dizzy_remaining > 0.0 {
+            self.dizzy_star_accum += dt;
+            if self.dizzy_star_accum >= 0.45 {
+                self.dizzy_star_accum = 0.0;
+                let ang = self.time * 4.6;
+                self.particles.push(Particle {
+                    kind: ParticleKind::Star,
+                    pos: [
+                        PET_ANCHOR_X + ang.cos() * 34.0,
+                        PET_SEAT_Y - 156.0 + ang.sin() * 8.0,
+                    ],
+                    vel: [ang.sin() * 10.0, -24.0],
+                    age: 0.0,
+                    lifetime: 0.85,
+                    size: 11.0,
+                });
+            }
+        }
+
+        let current_mode: u8 = if self.cutout_mood.farewell_progress.is_some()
+            && assets.rig.poses.contains_key("bye")
+        {
+            7
+        } else if posture == PetPosture::Dragged && assets.rig.poses.contains_key("drag") {
+            2
+        } else if posture == PetPosture::SidePeekLeft
+            && (assets.rig.poses.contains_key("side_peek_left")
+                || assets.rig.poses.contains_key("side_peek_found_left"))
+        {
+            5
+        } else if posture == PetPosture::SidePeekRight
+            && (assets.rig.poses.contains_key("side_peek_right")
+                || assets.rig.poses.contains_key("side_peek_found_right"))
+        {
+            6
+        } else if activity == PetActivity::Sleeping {
+            if posture == PetPosture::PerchedWindow && assets.rig.poses.contains_key("lie_window") {
+                4
+            } else if assets.rig.poses.contains_key("sleep_corner") {
+                3
+            } else {
+                0
+            }
+        } else if (posture == PetPosture::PerchedWindow
+            || matches!(
+                motion,
+                MotionStyle::PlayDangle | MotionStyle::PlayWindowButtons | MotionStyle::PlayWindowTitle
+            ))
+            && !assets.rig.sit_parts.is_empty()
+        {
+            1
+        } else {
+            0
+        };
+
+        if let Some(prev_mode) = self.prev_cutout_mode {
+            if prev_mode != current_mode && !self.last_cutout_meshes.is_empty() {
+                self.prev_cutout_meshes = self.last_cutout_meshes.clone();
+                self.pose_crossfade = 0.0;
+                self.squash_spring.impulse(-0.9);
+            }
+        }
+        self.prev_cutout_mode = Some(current_mode);
+        if self.pose_crossfade < 1.0 {
+            self.pose_crossfade = (self.pose_crossfade + dt / 0.13).min(1.0);
+        }
+
+        let (quads, metas) = self.build_draw_quads_with_meta(
             posture,
             activity,
             expression,
@@ -914,10 +1367,46 @@ impl PuppetController {
             assets,
             pet_scale,
         );
+        let cur_meshes = self.build_cutout_meshes(&quads, &metas);
+        if self.pose_crossfade < 1.0 && !self.prev_cutout_meshes.is_empty() {
+            let t = self.pose_crossfade;
+            let ease = t * t * (3.0 - 2.0 * t);
+            let mut blended = Vec::with_capacity(self.prev_cutout_meshes.len() + cur_meshes.len());
+            for m in &self.prev_cutout_meshes {
+                let mut mc = m.clone();
+                for v in &mut mc.vertices {
+                    v.color[3] *= 1.0 - ease;
+                }
+                blended.push(mc);
+            }
+            for mut m in cur_meshes {
+                for v in &mut m.vertices {
+                    v.color[3] *= ease;
+                }
+                blended.push(m);
+            }
+            self.last_cutout_meshes = blended;
+        } else {
+            self.last_cutout_meshes = cur_meshes;
+            if self.pose_crossfade >= 1.0 {
+                self.prev_cutout_meshes.clear();
+            }
+        }
+        if let Some(p) = self.cutout_mood.farewell_progress {
+            if p > 0.70 {
+                let fade = ((1.0 - p) / 0.30).clamp(0.0, 1.0);
+                for m in &mut self.last_cutout_meshes {
+                    for v in &mut m.vertices {
+                        v.color[3] *= fade;
+                    }
+                }
+            }
+        }
+        self.last_quads = quads;
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn build_draw_quads(
+    fn build_draw_quads_with_meta(
         &self,
         posture: PetPosture,
         activity: PetActivity,
@@ -928,11 +1417,93 @@ impl PuppetController {
         drag_angle_deg: f32,
         assets: &PuppetAssets,
         pet_scale: f32,
-    ) -> Vec<DrawQuad> {
+    ) -> (Vec<DrawQuad>, Vec<CutoutMeshPartMeta>) {
         let base_scale = 0.68 * pet_scale;
         let breath = self.breath_phase.sin() * 2.0;
         let hop_x = self.hop_x_smooth;
         let hop_y = self.hop_y_smooth;
+        let shudder_x = if self.shudder_remaining > 0.0 {
+            (self.time * 48.0).sin() * 2.4
+        } else {
+            0.0
+        };
+        let poke_shake_x = if self.poke_shake_remaining > 0.0 {
+            (self.time * 34.0).sin() * 2.0 * (self.poke_shake_remaining / 0.45).min(1.0)
+        } else {
+            0.0
+        };
+
+        // 0. Farewell pose
+        if self.cutout_mood.farewell_progress.is_some() {
+            if let Some(quads) = self.single_pose_quad(
+                "bye",
+                base_scale,
+                squash_x,
+                squash_y,
+                (self.time * 7.0).sin() * 0.08,
+                -(self.time * 5.0).sin().abs() * 3.0,
+                true,
+                assets,
+            ) {
+                let metas = quads
+                    .iter()
+                    .map(|_| CutoutMeshPartMeta {
+                        role: String::new(),
+                        tex_w: 1.0,
+                        tex_h: 1.0,
+                    })
+                    .collect();
+                return (quads, metas);
+            }
+        }
+
+        // 0b. Window-side cling & peek poses
+        if matches!(posture, PetPosture::SidePeekLeft | PetPosture::SidePeekRight) {
+            let near = self.cutout_mood.side_peek_cursor_near;
+            let (pose_key, lean_x) = match posture {
+                PetPosture::SidePeekLeft => (
+                    if near { "side_peek_found_left" } else { "side_peek_left" },
+                    if near { -5.0 } else { 0.0 },
+                ),
+                _ => (
+                    if near { "side_peek_found_right" } else { "side_peek_right" },
+                    if near { 5.0 } else { 0.0 },
+                ),
+            };
+            let fallback_key = match posture {
+                PetPosture::SidePeekLeft => "side_peek_left",
+                _ => "side_peek_right",
+            };
+            let chosen_key = if assets.rig.poses.contains_key(pose_key) {
+                pose_key
+            } else {
+                fallback_key
+            };
+            if let Some(pose) = assets.rig.poses.get(chosen_key) {
+                if let Some(tex) = assets.textures.get(&pose.texture) {
+                    let s = pose.scale * base_scale;
+                    let w = tex.width as f32 * s * squash_x;
+                    let h = tex.height as f32 * s * squash_y;
+                    let sway_rad = (self.breath_phase * 0.9).sin() * 0.045;
+                    let bob_y = self.breath_phase.sin() * 1.8;
+                    let quads = vec![DrawQuad {
+                        texture_id: pose.texture.clone(),
+                        pos: [PET_ANCHOR_X + lean_x, PET_SEAT_Y - 86.0 + bob_y],
+                        size: [w, h],
+                        anchor: pose.anchor,
+                        angle_rad: sway_rad,
+                        tint: [1.0, 1.0, 1.0, 1.0],
+                        hit_zone: PetHitZone::Body,
+                    }];
+                    let metas = vec![CutoutMeshPartMeta {
+                        role: String::new(),
+                        tex_w: tex.width.max(1) as f32,
+                        tex_h: tex.height.max(1) as f32,
+                    }];
+                    return (quads, metas);
+                }
+            }
+        }
 
         // 1. Dedicated full-body poses ONLY for Dragged & Sleeping (window-lying vs corner-curled)
         if posture == PetPosture::Dragged {
@@ -946,7 +1517,15 @@ impl PuppetController {
                 false,
                 assets,
             ) {
-                return quads;
+                let metas = quads
+                    .iter()
+                    .map(|_| CutoutMeshPartMeta {
+                        role: String::new(),
+                        tex_w: 1.0,
+                        tex_h: 1.0,
+                    })
+                    .collect();
+                return (quads, metas);
             }
         }
 
@@ -966,7 +1545,15 @@ impl PuppetController {
                 false,
                 assets,
             ) {
-                return quads;
+                let metas = quads
+                    .iter()
+                    .map(|_| CutoutMeshPartMeta {
+                        role: String::new(),
+                        tex_w: 1.0,
+                        tex_h: 1.0,
+                    })
+                    .collect();
+                return (quads, metas);
             }
         }
 
@@ -991,30 +1578,62 @@ impl PuppetController {
             )
         };
 
-        let active_expr = if self.blink_duration > 0.0
-            && !matches!(expression, Expression::Aggrieved | Expression::Surprised)
-        {
-            Expression::WinkLaugh
-        } else {
-            expression
-        };
-        let fallback_key = match active_expr {
+        let should_blink = self.blink_duration > 0.0
+            && !matches!(
+                expression,
+                Expression::Aggrieved
+                    | Expression::Surprised
+                    | Expression::Dizzy
+                    | Expression::Redhot
+                    | Expression::Coaxed
+                    | Expression::WinkLaugh
+            );
+        let fallback_key = match expression {
             Expression::Jitome | Expression::Drowsy => "calm",
             Expression::Smug => "smile",
             Expression::Starry => "wink_laugh",
-            _ => active_expr.as_str(),
+            Expression::Dizzy => "surprised",
+            Expression::Redhot => "pout",
+            Expression::Coaxed => "shy",
+            _ => expression.as_str(),
         };
-        let expr_tex_id = assets
-            .rig
-            .expressions
-            .get(active_expr.as_str())
-            .or_else(|| assets.rig.expressions.get(fallback_key))
-            .cloned()
-            .unwrap_or_else(|| "expressions/smile.png".into());
+        let expr_tex_id = if should_blink {
+            if let Some(blink_tex) = assets.rig.expressions.get("blink") {
+                blink_tex.clone()
+            } else if matches!(
+                expression,
+                Expression::Smile | Expression::Calm | Expression::Shy | Expression::Smug | Expression::Starry
+            ) {
+                assets
+                    .rig
+                    .expressions
+                    .get("wink_laugh")
+                    .or_else(|| assets.rig.expressions.get(expression.as_str()))
+                    .or_else(|| assets.rig.expressions.get(fallback_key))
+                    .cloned()
+                    .unwrap_or_else(|| "expressions/smile.png".into())
+            } else {
+                assets
+                    .rig
+                    .expressions
+                    .get(expression.as_str())
+                    .or_else(|| assets.rig.expressions.get(fallback_key))
+                    .cloned()
+                    .unwrap_or_else(|| "expressions/smile.png".into())
+            }
+        } else {
+            assets
+                .rig
+                .expressions
+                .get(expression.as_str())
+                .or_else(|| assets.rig.expressions.get(fallback_key))
+                .cloned()
+                .unwrap_or_else(|| "expressions/smile.png".into())
+        };
 
         // Align seat/feet onto PET_SEAT_Y
         let root_ref = bones.root_pos;
-        let root_screen_x = PET_ANCHOR_X + hop_x;
+        let root_screen_x = PET_ANCHOR_X + hop_x + shudder_x + poke_shake_x;
         let root_screen_y = if use_sit_rig {
             PET_SEAT_Y - 34.0 * base_scale + hop_y
         } else {
@@ -1031,7 +1650,24 @@ impl PuppetController {
             .or_else(|| self.part_springs.get("head").map(|s| s.value().to_radians()))
             .unwrap_or(0.0);
 
+        let talk_bob = if self.cutout_mood.is_talking {
+            (self.time * 13.0).sin() * 1.1
+        } else {
+            0.0
+        };
+        let dizzy_x = if self.dizzy_remaining > 0.0 {
+            (self.time * 5.5).cos() * 4.5
+        } else {
+            0.0
+        };
+        let dizzy_y = if self.dizzy_remaining > 0.0 {
+            (self.time * 11.0).sin() * 1.8
+        } else {
+            0.0
+        };
+
         let mut quads = Vec::with_capacity(indices.len() + 1);
+        let mut metas = Vec::with_capacity(indices.len() + 1);
         for &idx in indices {
             let part = &specs[idx];
             let tex_id = if part.is_expression_plate {
@@ -1063,11 +1699,22 @@ impl PuppetController {
             if matches!(part.parent, BoneParent::Torso | BoneParent::Head) {
                 rel_y += breath * 0.7;
             }
+            let role_str = part.anim_role.as_deref().unwrap_or("");
             if part.parent == BoneParent::Head {
-                rel_x += self.look_x.value() * 1.8;
-                rel_y += self.look_y.value() * 1.4 + breath * 0.35 + self.work_lean_smooth * 2.2;
+                let lx = self.look_x.value();
+                let ly = self.look_y.value();
+                let (px, py) = match role_str {
+                    "hair_back" => (-lx * 3.0, -ly * 1.8),
+                    "hair_lock_left" | "hair_lock_right" => (lx * 0.4, ly * 0.6),
+                    "ear_left" | "ear_right" => (lx * 0.8, ly * 0.4),
+                    "head" => (lx * 3.0, ly * 2.0),
+                    "hat" | "ahoge" | "clip" => (lx * 3.2, ly * 2.1),
+                    _ => (lx * 1.8, ly * 1.4),
+                };
+                rel_x += px + dizzy_x;
+                rel_y += py + dizzy_y + breath * 0.35 + self.work_lean_smooth * 2.2 + talk_bob;
             }
-            if part.anim_role.as_deref() == Some("orbit_star") {
+            if role_str == "orbit_star" {
                 if matches!(motion, MotionStyle::WindowDropGlide { .. }) {
                     rel_x += self.orbit_phase.cos() * 14.0;
                     rel_y -= 42.0 + (self.orbit_phase * 1.2).sin() * 5.0;
@@ -1116,6 +1763,11 @@ impl PuppetController {
                 tint: [1.0, 1.0, 1.0, 1.0],
                 hit_zone,
             });
+            metas.push(CutoutMeshPartMeta {
+                role: role_str.to_string(),
+                tex_w: tex.width.max(1) as f32,
+                tex_h: tex.height.max(1) as f32,
+            });
         }
 
         // 3. Handheld/floating interactive prop overlay
@@ -1153,6 +1805,30 @@ impl PuppetController {
                                 ],
                                 0.22 + self.gait_phase.sin() * 0.14,
                             ),
+                            "paintbrush" => (
+                                54.0,
+                                [
+                                    root_screen_x + 58.0 + (self.gait_phase * 0.8).sin() * 4.5,
+                                    root_screen_y - 20.0 + (self.gait_phase * 1.6).cos() * 3.0,
+                                ],
+                                -0.18 + (self.gait_phase * 0.8).sin() * 0.16,
+                            ),
+                            "terminal" => (
+                                58.0,
+                                [
+                                    root_screen_x - 56.0,
+                                    root_screen_y - 12.0 + self.breath_phase.sin() * 2.2,
+                                ],
+                                -0.05 + (self.gait_phase * 0.5).sin() * 0.04,
+                            ),
+                            "beacon" => (
+                                52.0,
+                                [
+                                    root_screen_x - 62.0,
+                                    root_screen_y - 46.0 + self.orbit_phase.sin() * 4.0,
+                                ],
+                                (self.orbit_phase * 0.6).sin() * 0.10,
+                            ),
                             _ => (
                                 42.0,
                                 [
@@ -1173,12 +1849,165 @@ impl PuppetController {
                             tint: [1.0, 1.0, 1.0, self.prop_alpha],
                             hit_zone: PetHitZone::Body,
                         });
+                        metas.push(CutoutMeshPartMeta {
+                            role: String::new(),
+                            tex_w: tex.width.max(1) as f32,
+                            tex_h: tex.height.max(1) as f32,
+                        });
                     }
                 }
             }
         }
 
-        quads
+        (quads, metas)
+    }
+
+    fn build_cutout_meshes(
+        &self,
+        quads: &[DrawQuad],
+        metas: &[CutoutMeshPartMeta],
+    ) -> Vec<MeshDrawCall> {
+        let mut out = Vec::with_capacity(quads.len());
+        let drag_wind = self.drag_swing_spring.value().clamp(-24.0, 24.0) * 0.48;
+        for (q, meta) in quads.iter().zip(metas.iter()) {
+            let role = meta.role.as_str();
+            let lx0 = -q.anchor[0] * q.size[0];
+            let ly0 = -q.anchor[1] * q.size[1];
+
+            let call = if role == "tail" && meta.tex_w > meta.tex_h * 1.2 {
+                let cols = 10usize;
+                let rows = 3usize;
+                let ang = q.angle_rad * 0.45;
+                let c = ang.cos();
+                let s = ang.sin();
+                let max_span = q.anchor[0].max(1.0 - q.anchor[0]).max(0.01);
+                let wave_amp = q.size[1] * 0.16;
+                let spring_bend = (q.angle_rad * 0.55).sin() * q.size[0] * 0.48;
+                let mut vertices = Vec::with_capacity((cols + 1) * (rows + 1));
+                for r in 0..=rows {
+                    let v = r as f32 / rows as f32;
+                    for col in 0..=cols {
+                        let u = col as f32 / cols as f32;
+                        let t = ((u - q.anchor[0]).abs() / max_span).clamp(0.0, 1.0);
+                        let bend_y = (wave_amp * (self.tail_phase - t * 2.8).sin() + spring_bend)
+                            * t.powf(1.45);
+                        let lx = lx0 + u * q.size[0];
+                        let ly = ly0 + v * q.size[1] + bend_y;
+                        vertices.push(MeshVertex {
+                            pos: [q.pos[0] + lx * c - ly * s, q.pos[1] + lx * s + ly * c],
+                            uv: [u, v],
+                            color: q.tint,
+                        });
+                    }
+                }
+                MeshDrawCall {
+                    texture_key: q.texture_id.clone(),
+                    vertices,
+                    indices: grid_indices(cols, rows),
+                }
+            } else if matches!(
+                role,
+                "hair_back" | "hair_lock_left" | "hair_lock_right" | "cape"
+            ) {
+                let cols = 4usize;
+                let rows = 10usize;
+                let ang = q.angle_rad * 0.45;
+                let c = ang.cos();
+                let s = ang.sin();
+                let max_span = (1.0 - q.anchor[1]).max(0.01);
+                let side_offset = match role {
+                    "hair_lock_left" => 0.4,
+                    "hair_lock_right" => 1.8,
+                    _ => 0.0,
+                };
+                let sway_amp = match role {
+                    "hair_back" | "cape" => q.size[0] * 0.035,
+                    _ => q.size[0] * 0.075,
+                };
+                let flare = if matches!(role, "hair_back" | "cape") {
+                    q.size[0] * 0.045 * (0.5 + 0.5 * self.breath_phase.sin())
+                } else {
+                    0.0
+                };
+                let wind_x = drag_wind
+                    + (q.angle_rad * 0.55).sin() * q.size[1] * 0.24
+                    - self.look_x.value() * 2.4;
+                let mut vertices = Vec::with_capacity((cols + 1) * (rows + 1));
+                for r in 0..=rows {
+                    let v = r as f32 / rows as f32;
+                    let t = ((v - q.anchor[1]) / max_span).clamp(0.0, 1.0);
+                    let sway_x =
+                        (sway_amp * (self.breath_phase * 1.15 - t * 2.5 + side_offset).sin()
+                            + wind_x)
+                            * t.powf(1.6);
+                    for col in 0..=cols {
+                        let u = col as f32 / cols as f32;
+                        let flare_x = (u - 0.5) * flare * t.powf(1.8);
+                        let lx = lx0 + u * q.size[0] + sway_x + flare_x;
+                        let ly = ly0 + v * q.size[1];
+                        vertices.push(MeshVertex {
+                            pos: [q.pos[0] + lx * c - ly * s, q.pos[1] + lx * s + ly * c],
+                            uv: [u, v],
+                            color: q.tint,
+                        });
+                    }
+                }
+                MeshDrawCall {
+                    texture_key: q.texture_id.clone(),
+                    vertices,
+                    indices: grid_indices(cols, rows),
+                }
+            } else if matches!(role, "ear_left" | "ear_right") {
+                let cols = 3usize;
+                let rows = 4usize;
+                let c = q.angle_rad.cos();
+                let s = q.angle_rad.sin();
+                let max_span = q.anchor[1].max(0.01);
+                let dir = if role == "ear_left" { -1.0 } else { 1.0 };
+                let tip_sway = dir * (self.breath_phase * 1.3).sin() * q.size[0] * 0.035;
+                let mut vertices = Vec::with_capacity((cols + 1) * (rows + 1));
+                for r in 0..=rows {
+                    let v = r as f32 / rows as f32;
+                    let t = ((q.anchor[1] - v) / max_span).clamp(0.0, 1.0);
+                    let dx = tip_sway * t.powf(1.8);
+                    for col in 0..=cols {
+                        let u = col as f32 / cols as f32;
+                        let lx = lx0 + u * q.size[0] + dx;
+                        let ly = ly0 + v * q.size[1];
+                        vertices.push(MeshVertex {
+                            pos: [q.pos[0] + lx * c - ly * s, q.pos[1] + lx * s + ly * c],
+                            uv: [u, v],
+                            color: q.tint,
+                        });
+                    }
+                }
+                MeshDrawCall {
+                    texture_key: q.texture_id.clone(),
+                    vertices,
+                    indices: grid_indices(cols, rows),
+                }
+            } else {
+                let c = q.angle_rad.cos();
+                let s = q.angle_rad.sin();
+                let lx1 = (1.0 - q.anchor[0]) * q.size[0];
+                let ly1 = (1.0 - q.anchor[1]) * q.size[1];
+                let rot = |lx: f32, ly: f32| -> [f32; 2] {
+                    [q.pos[0] + lx * c - ly * s, q.pos[1] + lx * s + ly * c]
+                };
+                MeshDrawCall {
+                    texture_key: q.texture_id.clone(),
+                    vertices: vec![
+                        MeshVertex { pos: rot(lx0, ly0), uv: [0.0, 0.0], color: q.tint },
+                        MeshVertex { pos: rot(lx1, ly0), uv: [1.0, 0.0], color: q.tint },
+                        MeshVertex { pos: rot(lx1, ly1), uv: [1.0, 1.0], color: q.tint },
+                        MeshVertex { pos: rot(lx0, ly1), uv: [0.0, 1.0], color: q.tint },
+                    ],
+                    indices: vec![0, 1, 2, 0, 2, 3],
+                }
+            };
+            out.push(call);
+        }
+        out
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1240,6 +2069,9 @@ impl PuppetController {
     }
 
     pub fn hit_test(&self, assets: &PuppetAssets, px: f32, py: f32) -> PetHitZone {
+        if let (Some(mc), Some(ma)) = (&self.mesh_ctrl, &assets.mesh_assets) {
+            return mc.hit_test(ma, px, py);
+        }
         for q in self.last_quads.iter().rev() {
             if let Some(tex) = assets.textures.get(&q.texture_id) {
                 if q.hit_test(tex, px, py) {
@@ -1255,6 +2087,21 @@ impl PuppetController {
         }
         PetHitZone::None
     }
+}
+
+fn grid_indices(cols: usize, rows: usize) -> Vec<u32> {
+    let mut indices = Vec::with_capacity(cols * rows * 6);
+    let stride = (cols + 1) as u32;
+    for r in 0..rows as u32 {
+        for c in 0..cols as u32 {
+            let i0 = r * stride + c;
+            let i1 = i0 + 1;
+            let i2 = i0 + stride;
+            let i3 = i2 + 1;
+            indices.extend_from_slice(&[i0, i1, i3, i0, i3, i2]);
+        }
+    }
+    indices
 }
 
 #[cfg(test)]
@@ -1299,11 +2146,13 @@ mod tests {
                 expressions: HashMap::new(),
                 poses: HashMap::new(),
                 props: HashMap::new(),
+                mesh_rig: None,
                 ui: None,
             },
             textures: HashMap::new(),
             sorted_part_indices: vec![0, 1, 2],
             sorted_sit_indices: Vec::new(),
+            mesh_assets: None,
         };
 
         let mut ctrl = PuppetController::new(&assets);
@@ -1394,11 +2243,13 @@ mod tests {
                 expressions: HashMap::new(),
                 poses: HashMap::new(),
                 props: HashMap::new(),
+                mesh_rig: None,
                 ui: None,
             },
             textures: HashMap::new(),
             sorted_part_indices: vec![0, 1],
             sorted_sit_indices: Vec::new(),
+            mesh_assets: None,
         };
 
         let mut ctrl = PuppetController::new(&assets);
@@ -1483,11 +2334,13 @@ mod tests {
                 expressions,
                 poses: HashMap::new(),
                 props: HashMap::new(),
+                mesh_rig: None,
                 ui: None,
             },
             textures,
             sorted_part_indices: vec![0, 1],
             sorted_sit_indices: Vec::new(),
+            mesh_assets: None,
         };
 
         let mut ctrl = PuppetController::new(&assets);
@@ -1525,6 +2378,221 @@ mod tests {
             "hat offset must orbit laterally with head tilt (hat_x={}, head_x={})",
             hat_q.pos[0],
             head_q.pos[0]
+        );
+    }
+
+    #[test]
+    fn cutout_hybrid_meshes_deform_cleanly_and_use_blink_and_tool_props() {
+        let pack_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join("packs")
+            .join("gemini-chibi");
+        let src = crate::pack_source::PackSource::open(&pack_dir).expect("open gemini-chibi");
+        let assets = PuppetAssets::load_from_source(&src).expect("load gemini-chibi assets");
+        let mut ctrl = PuppetController::new(&assets);
+
+        // Initial standing frame produces soft-body subdivided meshes (>4 verts) with finite coords
+        ctrl.update(
+            1.0 / 60.0,
+            PetPosture::Grounded,
+            PetActivity::Idle,
+            Expression::Serious,
+            MotionStyle::None,
+            [12.0, -6.0],
+            0.0,
+            &assets,
+            1.0,
+        );
+        let meshes = ctrl.draw_meshes();
+        assert!(!meshes.is_empty(), "expected hybrid cutout meshes");
+        for tex_key in [
+            "parts/tail.png",
+            "parts/hair_back.png",
+            "parts/hair_lock_left.png",
+            "parts/hair_lock_right.png",
+        ] {
+            let m = meshes
+                .iter()
+                .find(|c| c.texture_key == tex_key)
+                .unwrap_or_else(|| panic!("missing mesh for {tex_key}"));
+            assert!(
+                m.vertices.len() > 4 && m.indices.len() > 6,
+                "expected subdivided soft-body mesh for {tex_key}, got {} verts",
+                m.vertices.len()
+            );
+            for v in &m.vertices {
+                assert!(v.pos[0].is_finite() && v.pos[1].is_finite());
+            }
+        }
+
+        // Dedicated blink expression overrides Serious without flashing wink_laugh
+        ctrl.blink_duration = 0.1;
+        ctrl.update(
+            1.0 / 60.0,
+            PetPosture::Grounded,
+            PetActivity::Idle,
+            Expression::Serious,
+            MotionStyle::None,
+            [0.0, 0.0],
+            0.0,
+            &assets,
+            1.0,
+        );
+        assert!(
+            ctrl.draw_meshes()
+                .iter()
+                .any(|m| m.texture_key == "expressions/blink.png"),
+            "expected blink.png when blinking during Serious"
+        );
+        assert!(
+            !ctrl
+                .draw_meshes()
+                .iter()
+                .any(|m| m.texture_key == "expressions/wink_laugh.png"),
+            "must not flash wink_laugh.png during Serious blink"
+        );
+        ctrl.blink_duration = 0.0;
+
+        // Tool-category props activate cleanly in Working state
+        for (cat, expected_tex) in [
+            ("drawing", "parts/prop_paintbrush.png"),
+            ("running", "parts/prop_terminal.png"),
+            ("delegating", "parts/prop_beacon.png"),
+        ] {
+            ctrl.set_cutout_mood(CutoutMoodInput {
+                tool_category: cat.into(),
+                ..Default::default()
+            });
+            for _ in 0..35 {
+                ctrl.update(
+                    1.0 / 60.0,
+                    PetPosture::Grounded,
+                    PetActivity::Working,
+                    Expression::Serious,
+                    MotionStyle::None,
+                    [0.0, 0.0],
+                    0.0,
+                    &assets,
+                    1.0,
+                );
+            }
+            assert!(
+                ctrl.draw_meshes().iter().any(|m| m.texture_key == expected_tex),
+                "expected prop {expected_tex} for tool_category={cat}"
+            );
+        }
+
+        // Mode switch Grounded -> Dragged triggers 130ms crossfade with blended finite geometry
+        ctrl.update(
+            1.0 / 60.0,
+            PetPosture::Dragged,
+            PetActivity::Idle,
+            Expression::Pout,
+            MotionStyle::None,
+            [0.0, 0.0],
+            20.0,
+            &assets,
+            1.0,
+        );
+        assert!(ctrl.pose_crossfade < 1.0, "expected active crossfade on mode switch");
+        for m in ctrl.draw_meshes() {
+            for v in &m.vertices {
+                assert!(v.pos[0].is_finite() && v.pos[1].is_finite() && v.color[3].is_finite());
+            }
+        }
+
+        // Redhot poke and shaken reactions remain numerically finite
+        ctrl.trigger_cutout_poke("PokeRedhot");
+        ctrl.trigger_cutout_shaken();
+        for _ in 0..10 {
+            ctrl.update(
+                1.0 / 60.0,
+                PetPosture::Grounded,
+                PetActivity::ErrorShock,
+                Expression::Redhot,
+                MotionStyle::None,
+                [0.0, 0.0],
+                0.0,
+                &assets,
+                1.0,
+            );
+        }
+        for m in ctrl.draw_meshes() {
+            for v in &m.vertices {
+                assert!(v.pos[0].is_finite() && v.pos[1].is_finite());
+            }
+        }
+
+        // Window-side peek poses swap cleanly based on cursor proximity & farewell fades alpha
+        ctrl.set_cutout_mood(CutoutMoodInput {
+            side_peek_cursor_near: false,
+            ..Default::default()
+        });
+        ctrl.update(
+            1.0 / 60.0,
+            PetPosture::SidePeekLeft,
+            PetActivity::Idle,
+            Expression::Shy,
+            MotionStyle::None,
+            [0.0, 0.0],
+            0.0,
+            &assets,
+            1.0,
+        );
+        assert!(
+            ctrl.draw_meshes()
+                .iter()
+                .any(|m| m.texture_key == "poses/side_peek_left.png"),
+            "expected side_peek_left pose"
+        );
+
+        ctrl.set_cutout_mood(CutoutMoodInput {
+            side_peek_cursor_near: true,
+            ..Default::default()
+        });
+        ctrl.update(
+            1.0 / 60.0,
+            PetPosture::SidePeekLeft,
+            PetActivity::Idle,
+            Expression::Surprised,
+            MotionStyle::None,
+            [0.0, 0.0],
+            0.0,
+            &assets,
+            1.0,
+        );
+        assert!(
+            ctrl.draw_meshes()
+                .iter()
+                .any(|m| m.texture_key == "poses/side_peek_found_left.png"),
+            "expected side_peek_found_left pose when cursor near"
+        );
+
+        ctrl.set_cutout_mood(CutoutMoodInput {
+            farewell_progress: Some(0.9),
+            ..Default::default()
+        });
+        for _ in 0..10 {
+            ctrl.update(
+                1.0 / 60.0,
+                PetPosture::Grounded,
+                PetActivity::Happy,
+                Expression::WinkLaugh,
+                MotionStyle::None,
+                [0.0, 0.0],
+                0.0,
+                &assets,
+                1.0,
+            );
+        }
+        let bye_mesh = ctrl
+            .draw_meshes()
+            .iter()
+            .find(|m| m.texture_key == "poses/bye.png")
+            .expect("expected poses/bye.png during farewell");
+        assert!(
+            bye_mesh.vertices.iter().all(|v| v.color[3] < 0.5),
+            "expected faded alpha at farewell_progress=0.9"
         );
     }
 }

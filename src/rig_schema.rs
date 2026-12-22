@@ -130,23 +130,88 @@ pub fn discover_packs_in(search_dirs: &[PathBuf]) -> Vec<PackEntry> {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MeshRigConfig {
+    pub rig_json: String,
+    #[serde(default = "default_mesh_art_prefix")]
+    pub art_prefix: String,
+    #[serde(default)]
+    pub winter_rig_json: Option<String>,
+    #[serde(default)]
+    pub winter_art_prefix: Option<String>,
+    #[serde(default = "default_mesh_stage_w")]
+    pub stage_w: f32,
+    #[serde(default = "default_mesh_stage_h")]
+    pub stage_h: f32,
+    #[serde(default = "default_mesh_target_height")]
+    pub target_height: f32,
+}
+
+fn default_mesh_art_prefix() -> String {
+    "art/".into()
+}
+
+fn default_mesh_stage_w() -> f32 {
+    700.0
+}
+
+fn default_mesh_stage_h() -> f32 {
+    640.0
+}
+
+fn default_mesh_target_height() -> f32 {
+    210.0
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RigConfig {
     pub version: u32,
+    #[serde(default = "default_canvas_dim")]
     pub canvas_width: f32,
+    #[serde(default = "default_canvas_dim")]
     pub canvas_height: f32,
+    #[serde(default = "default_one")]
     pub hit_scale_ref: f32,
+    #[serde(default)]
     pub bones: BonesConfig,
     #[serde(default)]
     pub sit_bones: Option<BonesConfig>,
+    #[serde(default)]
     pub parts: Vec<PartSpec>,
     #[serde(default)]
     pub sit_parts: Vec<PartSpec>,
+    #[serde(default)]
     pub expressions: HashMap<String, String>,
+    #[serde(default)]
     pub poses: HashMap<String, PoseSpec>,
     #[serde(default)]
     pub props: HashMap<String, String>,
     #[serde(default)]
+    pub mesh_rig: Option<MeshRigConfig>,
+    #[serde(default)]
     pub ui: Option<UiAssetsConfig>,
+}
+
+impl RigConfig {
+    #[allow(dead_code)]
+    pub fn is_mesh_rig(&self) -> bool {
+        self.mesh_rig.is_some()
+    }
+
+    pub fn has_winter_outfit(&self) -> bool {
+        self.mesh_rig
+            .as_ref()
+            .and_then(|m| m.winter_rig_json.as_ref())
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false)
+    }
+}
+
+fn default_canvas_dim() -> f32 {
+    512.0
+}
+
+fn default_one() -> f32 {
+    1.0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -219,6 +284,16 @@ pub struct BonesConfig {
     pub root_pos: [f32; 2],
     pub torso_offset: [f32; 2],
     pub head_offset: [f32; 2],
+}
+
+impl Default for BonesConfig {
+    fn default() -> Self {
+        Self {
+            root_pos: [256.0, 300.0],
+            torso_offset: [0.0, 0.0],
+            head_offset: [0.0, -56.0],
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -468,5 +543,58 @@ mod tests {
         let bag = crate::state::FactAggregator::new().snapshot("SessionStart");
         let utt = engine.generate(&bag, true).expect("SessionStart reply");
         assert!(utt.text.is_ascii(), "expected English reply, got: {}", utt.text);
+    }
+
+    #[test]
+    fn rig_has_winter_outfit_only_when_declared() {
+        let packs_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join("packs");
+        for (zip_name, expected) in [
+            ("gemini-chibi.zip", false),
+            ("wuning-silver-palace.zip", false),
+        ] {
+            let src = PackSource::open(&packs_dir.join(zip_name)).expect("open pack zip");
+            let raw = src.read_to_string("rig.toml").expect("read rig.toml");
+            let rig: RigConfig = toml::from_str(&raw).expect("parse rig.toml");
+            assert_eq!(rig.has_winter_outfit(), expected, "pack {zip_name}");
+        }
+
+        let synthetic_winter = RigConfig {
+            version: 3,
+            canvas_width: 512.0,
+            canvas_height: 512.0,
+            hit_scale_ref: 1.0,
+            bones: BonesConfig {
+                root_pos: [256.0, 256.0],
+                torso_offset: [0.0, 0.0],
+                head_offset: [0.0, 0.0],
+            },
+            sit_bones: None,
+            parts: Vec::new(),
+            sit_parts: Vec::new(),
+            expressions: HashMap::new(),
+            poses: HashMap::new(),
+            props: HashMap::new(),
+            mesh_rig: Some(MeshRigConfig {
+                rig_json: "art/rig.json".into(),
+                art_prefix: "art/".into(),
+                winter_rig_json: Some("art/winter/rig.json".into()),
+                winter_art_prefix: Some("art/winter/".into()),
+                stage_w: 700.0,
+                stage_h: 640.0,
+                target_height: 210.0,
+            }),
+            ui: None,
+        };
+        assert!(synthetic_winter.has_winter_outfit());
+
+        let local_mesh_zip = packs_dir.join("hagemi-mesh.zip");
+        if local_mesh_zip.is_file() {
+            let src = PackSource::open(&local_mesh_zip).expect("open optional local mesh zip");
+            let raw = src.read_to_string("rig.toml").expect("read rig.toml");
+            let rig: RigConfig = toml::from_str(&raw).expect("parse rig.toml");
+            assert!(rig.has_winter_outfit());
+        }
     }
 }

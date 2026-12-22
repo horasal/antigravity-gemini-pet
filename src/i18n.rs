@@ -229,12 +229,15 @@ pub fn menu_focus_agy(lang: Lang) -> &'static str {
     }
 }
 
-pub fn menu_toggle_hud(show_rings: bool, lang: Lang) -> &'static str {
-    match (lang, show_rings) {
-        (Lang::Zh, true) => "隐藏HUD",
-        (Lang::Zh, false) => "显示HUD",
-        (Lang::En, true) => "Hide HUD",
-        (Lang::En, false) => "Show HUD",
+pub fn menu_toggle_hud(mode: crate::config::HudDisplayMode, lang: Lang) -> &'static str {
+    use crate::config::HudDisplayMode;
+    match (lang, mode) {
+        (Lang::Zh, HudDisplayMode::Always) => "HUD: 常显",
+        (Lang::Zh, HudDisplayMode::Hover) => "HUD: 悬停",
+        (Lang::Zh, HudDisplayMode::Hidden) => "HUD: 隐藏",
+        (Lang::En, HudDisplayMode::Always) => "HUD: On",
+        (Lang::En, HudDisplayMode::Hover) => "HUD: Hover",
+        (Lang::En, HudDisplayMode::Hidden) => "HUD: Off",
     }
 }
 
@@ -247,6 +250,20 @@ pub fn menu_toggle_sleep(sleeping: bool, lang: Lang) -> &'static str {
     }
 }
 
+pub fn menu_say_something(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Zh => "说句话",
+        Lang::En => "Say Hi",
+    }
+}
+
+pub fn menu_quit_bye(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Zh => "告别退出",
+        Lang::En => "Say Bye",
+    }
+}
+
 pub fn perch_hint_label(locked: bool, lang: Lang) -> &'static str {
     match (lang, locked) {
         (Lang::Zh, true) => "松手坐下",
@@ -256,17 +273,34 @@ pub fn perch_hint_label(locked: bool, lang: Lang) -> &'static str {
     }
 }
 
+pub fn side_peek_hint_label(locked: bool, lang: Lang) -> &'static str {
+    match (lang, locked) {
+        (Lang::Zh, true) => "松手扒窗偷看",
+        (Lang::Zh, false) => "靠近窗侧可偷看",
+        (Lang::En, true) => "Drop to Peek",
+        (Lang::En, false) => "Near Side Edge",
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct TrayStrings {
     pub pack_submenu: &'static str,
     pub default_pack: &'static str,
+    pub pack_use_this: &'static str,
+    pub pack_active_now: &'static str,
+    pub outfit_auto: &'static str,
+    pub outfit_default: &'static str,
+    pub outfit_winter: &'static str,
     pub lang_submenu: &'static str,
     pub lang_auto: &'static str,
     pub lang_zh: &'static str,
     pub lang_en: &'static str,
     pub visible: &'static str,
     pub always_on_top: &'static str,
-    pub show_rings: &'static str,
+    pub hud_submenu: &'static str,
+    pub hud_always: &'static str,
+    pub hud_hover: &'static str,
+    pub hud_hidden: &'static str,
     pub perch: &'static str,
     pub follow_active: &'static str,
     pub stay_put: &'static str,
@@ -284,13 +318,21 @@ pub fn tray_strings(lang: Lang) -> TrayStrings {
         Lang::Zh => TrayStrings {
             pack_submenu: "切换角色包",
             default_pack: "默认 (哈基米)",
+            pack_use_this: "切换到此角色包",
+            pack_active_now: "当前已启用",
+            outfit_auto: "装扮：自动 (节日/冬装)",
+            outfit_default: "装扮：日常服",
+            outfit_winter: "装扮：冬季棉袄",
             lang_submenu: "语言 / Language",
             lang_auto: "跟随系统 (Auto)",
             lang_zh: "中文",
             lang_en: "English",
             visible: "显示 / 隐藏桌宠",
             always_on_top: "始终置顶",
-            show_rings: "显示状态 HUD",
+            hud_submenu: "状态 HUD",
+            hud_always: "常显",
+            hud_hover: "悬停延时浮现",
+            hud_hidden: "隐藏",
             perch: "允许窗口吸附",
             follow_active: "跟随活跃窗口",
             stay_put: "待在原地（不乱跑）",
@@ -305,13 +347,21 @@ pub fn tray_strings(lang: Lang) -> TrayStrings {
         Lang::En => TrayStrings {
             pack_submenu: "Character Pack",
             default_pack: "Default (gemini-chan)",
+            pack_use_this: "Switch to This Pack",
+            pack_active_now: "Active Pack",
+            outfit_auto: "Outfit: Auto (Seasonal)",
+            outfit_default: "Outfit: Everyday",
+            outfit_winter: "Outfit: Festive Winter",
             lang_submenu: "语言 / Language",
             lang_auto: "Auto (System)",
             lang_zh: "中文",
             lang_en: "English",
             visible: "Show / Hide Pet",
             always_on_top: "Always on Top",
-            show_rings: "Show Status HUD",
+            hud_submenu: "Status HUD",
+            hud_always: "Always Show",
+            hud_hover: "Reveal on Hover",
+            hud_hidden: "Hidden",
             perch: "Window Perching",
             follow_active: "Follow Active Window",
             stay_put: "Stay Put (No Roam)",
@@ -412,6 +462,36 @@ pub fn fallback_lang_switched(lang: Lang) -> &'static str {
     match lang {
         Lang::Zh => "已切换界面与角色语言为中文。",
         Lang::En => "Switched language to English.",
+    }
+}
+
+pub fn fallback_outfit_switched(outfit: crate::config::OutfitSetting, lang: Lang) -> &'static str {
+    match (lang, outfit) {
+        (Lang::Zh, crate::config::OutfitSetting::Auto) => "已切换为自动季节装扮。",
+        (Lang::Zh, crate::config::OutfitSetting::Default) => "已换回日常服。",
+        (Lang::Zh, crate::config::OutfitSetting::Winter) => "已换上冬季棉袄！",
+        (Lang::En, crate::config::OutfitSetting::Auto) => "Outfit set to seasonal auto.",
+        (Lang::En, crate::config::OutfitSetting::Default) => "Switched to everyday outfit.",
+        (Lang::En, crate::config::OutfitSetting::Winter) => "Switched to festive winter outfit!",
+    }
+}
+
+pub fn fallback_hud_mode(mode: crate::config::HudDisplayMode, lang: Lang) -> &'static str {
+    use crate::config::HudDisplayMode;
+    match (lang, mode) {
+        (Lang::Zh, HudDisplayMode::Always) => "状态 HUD 已设为常显。",
+        (Lang::Zh, HudDisplayMode::Hover) => "状态 HUD 已设为悬停延时浮现，把鼠标停在我身上就会显示哦。",
+        (Lang::Zh, HudDisplayMode::Hidden) => "已隐藏状态 HUD。",
+        (Lang::En, HudDisplayMode::Always) => "Status HUD set to always show.",
+        (Lang::En, HudDisplayMode::Hover) => "Status HUD set to reveal on hover.",
+        (Lang::En, HudDisplayMode::Hidden) => "Status HUD hidden.",
+    }
+}
+
+pub fn fallback_farewell(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Zh => "拜拜喵~ 下次写代码再叫我哦！",
+        Lang::En => "Bye-bye! Call me next time you code~",
     }
 }
 

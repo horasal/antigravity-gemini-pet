@@ -25,8 +25,22 @@ pub struct PerchTarget {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SideEdge {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SidePerchTarget {
+    pub hwnd_raw: isize,
+    pub rect: ScreenRect,
+    pub side: SideEdge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IdlePlaySpotKind {
     WindowTop(isize),
+    WindowSide(isize, SideEdge),
     WindowButtons(isize),
     WindowTitle(isize),
     StartButton,
@@ -57,6 +71,12 @@ pub trait DesktopPlatform {
         self_hwnd: isize,
         min_headroom_px: i32,
     ) -> Option<PerchTarget>;
+    fn find_side_perch_candidate(
+        &self,
+        pet_screen_x: i32,
+        pet_mid_y: i32,
+        self_hwnd: isize,
+    ) -> Option<SidePerchTarget>;
     fn tracked_window_rect(&self, target_hwnd: isize) -> Option<ScreenRect>;
     fn foreground_perch_candidate(&self, self_hwnd: isize, min_headroom_px: i32)
         -> Option<PerchTarget>;

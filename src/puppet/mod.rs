@@ -1,7 +1,9 @@
 pub mod controller;
+pub mod mesh_rig;
 pub mod spring;
 
 use crate::pack_source::PackSource;
+use crate::puppet::mesh_rig::MeshRigAssets;
 use crate::rig_schema::{BoneParent, BonesConfig, PartSpec, RigConfig};
 use image::RgbaImage;
 use std::collections::HashMap;
@@ -102,6 +104,7 @@ pub struct PuppetAssets {
     pub textures: HashMap<String, LoadedTexture>,
     pub sorted_part_indices: Vec<usize>,
     pub sorted_sit_indices: Vec<usize>,
+    pub mesh_assets: Option<MeshRigAssets>,
 }
 
 impl PuppetAssets {
@@ -109,6 +112,17 @@ impl PuppetAssets {
         let raw_toml = pack.read_to_string("rig.toml")?;
         let mut rig: RigConfig = toml::from_str(&raw_toml)
             .map_err(|e| format!("parse rig.toml in {}: {e}", pack.path().display()))?;
+
+        if let Some(mesh_cfg) = rig.mesh_rig.clone() {
+            let mesh_assets = MeshRigAssets::load(pack, mesh_cfg)?;
+            return Ok(Self {
+                rig,
+                textures: HashMap::new(),
+                sorted_part_indices: Vec::new(),
+                sorted_sit_indices: Vec::new(),
+                mesh_assets: Some(mesh_assets),
+            });
+        }
 
         let mut textures = HashMap::new();
         let mut load_if_needed = |rel: &str| -> Result<(), String> {
@@ -145,6 +159,7 @@ impl PuppetAssets {
             textures,
             sorted_part_indices,
             sorted_sit_indices,
+            mesh_assets: None,
         })
     }
 

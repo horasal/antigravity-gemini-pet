@@ -1,8 +1,8 @@
-use crate::config::AppConfig;
+use crate::config::{AppConfig, HudDisplayMode, OutfitSetting};
 use crate::daemon::AppEvent;
 use crate::i18n::{Lang, LangSetting, tray_strings, tray_tooltip};
 use crate::pack_source::PackSource;
-use crate::rig_schema::{PackManifest, discover_packs_in};
+use crate::rig_schema::{PackManifest, RigConfig, discover_packs_in};
 use std::path::PathBuf;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -12,7 +12,7 @@ use winit::event_loop::EventLoopProxy;
 pub enum TrayAction {
     ToggleVisible,
     ToggleAlwaysOnTop,
-    ToggleRings,
+    SetHudMode(HudDisplayMode),
     TogglePerch,
     ToggleFollowActive,
     ToggleAutonomousPlay,
@@ -23,20 +23,35 @@ pub enum TrayAction {
     RefreshQuota,
     TriggerHudEasterEgg,
     SwitchPack(String),
+    SwitchPackOutfit(String, OutfitSetting),
     SwitchLanguage(LangSetting),
     Quit,
+}
+
+enum PackMenuEntry {
+    Simple {
+        manifest: PackManifest,
+        item: MenuItem,
+    },
+    WithOutfits {
+        manifest: PackManifest,
+        submenu: Submenu,
+        activate_item: MenuItem,
+        outfit_items: [(OutfitSetting, MenuItem); 3],
+    },
 }
 
 pub struct TrayHandle {
     _tray: TrayIcon,
     pack_submenu: Submenu,
+    hud_submenu: Submenu,
     lang_submenu: Submenu,
-    pack_items: Vec<(PackManifest, MenuItem)>,
+    pack_entries: Vec<PackMenuEntry>,
     pack_empty_item: Option<MenuItem>,
+    hud_items: [(HudDisplayMode, MenuItem); 3],
     lang_items: [(LangSetting, MenuItem); 3],
     item_vis: MenuItem,
     chk_top: CheckMenuItem,
-    chk_rings: CheckMenuItem,
     chk_perch: CheckMenuItem,
     chk_follow: CheckMenuItem,
     chk_stay_put: CheckMenuItem,
@@ -54,7 +69,7 @@ impl TrayHandle {
         &self,
         pack: &PackSource,
         pack_icon_rel: &str,
-        active_pack_id: &str,
+        config: &AppConfig,
         display_name: &str,
         lang: Lang,
     ) {
@@ -62,30 +77,92 @@ impl TrayHandle {
             let _ = self._tray.set_icon(Some(icon));
         }
         let _ = self._tray.set_tooltip(Some(tray_tooltip(display_name, lang)));
-        for (manifest, item) in &self.pack_items {
-            let pname = manifest.display_name(lang);
-            let label = if manifest.id == active_pack_id {
-                format!("✓ {pname}")
+        self.sync_pack_menu(config, lang);
+    }
+
+    pub fn sync_config_checks(&self, config: &AppConfig, lang: Lang) {
+        self.chk_top.set_checked(config.always_on_top);
+        self.sync_hud_menu(config, lang);
+        self.chk_perch.set_checked(config.enable_window_perch);
+        self.chk_follow.set_checked(config.follow_active_window);
+        self.chk_stay_put.set_checked(!config.autonomous_idle_play);
+    }
+
+    pub fn sync_hud_menu(&self, config: &AppConfig, lang: Lang) {
+        let s = tray_strings(lang);
+        let mode = config.resolved_hud_mode();
+        for (opt, item) in &self.hud_items {
+            let base = match opt {
+                HudDisplayMode::Always => s.hud_always,
+                HudDisplayMode::Hover => s.hud_hover,
+                HudDisplayMode::Hidden => s.hud_hidden,
+            };
+            let label = if *opt == mode {
+                format!("✓ {base}")
             } else {
-                pname.to_string()
+                base.to_string()
             };
             item.set_text(label);
         }
     }
 
-    pub fn sync_config_checks(&self, config: &AppConfig) {
-        self.chk_top.set_checked(config.always_on_top);
-        self.chk_rings.set_checked(config.show_rings);
-        self.chk_perch.set_checked(config.enable_window_perch);
-        self.chk_follow.set_checked(config.follow_active_window);
-        self.chk_stay_put.set_checked(!config.autonomous_idle_play);
+    pub fn sync_pack_menu(&self, config: &AppConfig, lang: Lang) {
+        let s = tray_strings(lang);
+        for entry in &self.pack_entries {
+            match entry {
+                PackMenuEntry::Simple { manifest, item } => {
+                    let pname = manifest.display_name(lang);
+                    let label = if manifest.id == config.active_pack {
+                        format!("✓ {pname}")
+                    } else {
+                        pname.to_string()
+                    };
+                    item.set_text(label);
+                }
+                PackMenuEntry::WithOutfits {
+                    manifest,
+                    submenu,
+                    activate_item,
+                    outfit_items,
+                } => {
+                    let is_active = manifest.id == config.active_pack;
+                    let pname = manifest.display_name(lang);
+                    let sub_label = if is_active {
+                        format!("✓ {pname}")
+                    } else {
+                        pname.to_string()
+                    };
+                    submenu.set_text(sub_label);
+                    let act_label = if is_active {
+                        format!("✓ {}", s.pack_active_now)
+                    } else {
+                        s.pack_use_this.to_string()
+                    };
+                    activate_item.set_text(act_label);
+                    let current_outfit = config.outfit_for_pack(&manifest.id);
+                    for (opt, item) in outfit_items {
+                        let base = match opt {
+                            OutfitSetting::Auto => s.outfit_auto,
+                            OutfitSetting::Default => s.outfit_default,
+                            OutfitSetting::Winter => s.outfit_winter,
+                        };
+                        let label = if *opt == current_outfit {
+                            format!("✓ {base}")
+                        } else {
+                            base.to_string()
+                        };
+                        item.set_text(label);
+                    }
+                }
+            }
+        }
     }
 
     pub fn apply_language(
         &self,
         lang: Lang,
         setting: LangSetting,
-        active_pack_id: &str,
+        config: &AppConfig,
         active_display_name: &str,
     ) {
         let s = tray_strings(lang);
@@ -95,15 +172,7 @@ impl TrayHandle {
         if let Some(empty) = &self.pack_empty_item {
             empty.set_text(s.default_pack);
         }
-        for (manifest, item) in &self.pack_items {
-            let pname = manifest.display_name(lang);
-            let label = if manifest.id == active_pack_id {
-                format!("✓ {pname}")
-            } else {
-                pname.to_string()
-            };
-            item.set_text(label);
-        }
+        self.sync_pack_menu(config, lang);
         for (opt, item) in &self.lang_items {
             let base = match opt {
                 LangSetting::Auto => s.lang_auto,
@@ -119,7 +188,8 @@ impl TrayHandle {
         }
         self.item_vis.set_text(s.visible);
         self.chk_top.set_text(s.always_on_top);
-        self.chk_rings.set_text(s.show_rings);
+        self.hud_submenu.set_text(s.hud_submenu);
+        self.sync_hud_menu(config, lang);
         self.chk_perch.set_text(s.perch);
         self.chk_follow.set_text(s.follow_active);
         self.chk_stay_put.set_text(s.stay_put);
@@ -147,7 +217,9 @@ pub fn init_tray(
 
     let id_vis = MenuId::new("toggle_visible");
     let id_top = MenuId::new("toggle_always_on_top");
-    let id_rings = MenuId::new("toggle_rings");
+    let id_hud_always = MenuId::new("hud:always");
+    let id_hud_hover = MenuId::new("hud:hover");
+    let id_hud_hidden = MenuId::new("hud:hidden");
     let id_perch = MenuId::new("toggle_perch");
     let id_follow = MenuId::new("toggle_follow");
     let id_auto_play = MenuId::new("toggle_autonomous_play");
@@ -165,7 +237,8 @@ pub fn init_tray(
     let packs = discover_packs_in(search_dirs);
     let pack_submenu = Submenu::new(s.pack_submenu, true);
     let mut pack_ids: Vec<(MenuId, String)> = Vec::new();
-    let mut pack_items: Vec<(PackManifest, MenuItem)> = Vec::new();
+    let mut pack_outfit_ids: Vec<(MenuId, String, OutfitSetting)> = Vec::new();
+    let mut pack_entries: Vec<PackMenuEntry> = Vec::new();
     let mut pack_empty_item: Option<MenuItem> = None;
     if packs.is_empty() {
         let empty = MenuItem::new(s.default_pack, false, None);
@@ -176,27 +249,83 @@ pub fn init_tray(
             let Ok(src) = PackSource::open(&pack.dir) else {
                 continue;
             };
-            if !src.exists(&pack.manifest.rig) {
+            let Ok(rig_raw) = src.read_to_string(&pack.manifest.rig) else {
                 continue;
-            }
+            };
+            let has_outfits = toml::from_str::<RigConfig>(&rig_raw)
+                .map(|r| r.has_winter_outfit())
+                .unwrap_or(false);
             let pid = pack.manifest.id.clone();
             let pname = pack.manifest.display_name(lang).to_string();
+            let is_active = pid == config.active_pack;
             tracing::debug!(
-                "Registered tray pack '{}' (zip={}, path={})",
+                "Registered tray pack '{}' (zip={}, outfits={}, path={})",
                 pid,
                 pack.is_zip,
+                has_outfits,
                 pack.dir.display()
             );
-            let menu_id = MenuId::new(format!("pack:{pid}"));
-            let label = if pid == config.active_pack {
+            let label = if is_active {
                 format!("✓ {pname}")
             } else {
                 pname
             };
-            let item = MenuItem::with_id(menu_id.clone(), label, true, None);
-            let _ = pack_submenu.append(&item);
-            pack_ids.push((menu_id, pid));
-            pack_items.push((pack.manifest, item));
+            let menu_id = MenuId::new(format!("pack:{pid}"));
+            if has_outfits {
+                let submenu = Submenu::new(label, true);
+                let act_label = if is_active {
+                    format!("✓ {}", s.pack_active_now)
+                } else {
+                    s.pack_use_this.to_string()
+                };
+                let activate_item = MenuItem::with_id(menu_id.clone(), act_label, true, None);
+                let _ = submenu.append(&activate_item);
+                let _ = submenu.append(&PredefinedMenuItem::separator());
+                pack_ids.push((menu_id, pid.clone()));
+
+                let cur_outfit = config.outfit_for_pack(&pid);
+                let make_outfit_item = |setting: OutfitSetting, suffix: &str, base: &str| {
+                    let oid = MenuId::new(format!("pack_outfit:{pid}:{suffix}"));
+                    let ol = if cur_outfit == setting {
+                        format!("✓ {base}")
+                    } else {
+                        base.to_string()
+                    };
+                    let item = MenuItem::with_id(oid.clone(), ol, true, None);
+                    (oid, item)
+                };
+                let (id_auto, mi_auto) = make_outfit_item(OutfitSetting::Auto, "auto", s.outfit_auto);
+                let (id_def, mi_def) =
+                    make_outfit_item(OutfitSetting::Default, "default", s.outfit_default);
+                let (id_win, mi_win) =
+                    make_outfit_item(OutfitSetting::Winter, "winter", s.outfit_winter);
+                let _ = submenu.append(&mi_auto);
+                let _ = submenu.append(&mi_def);
+                let _ = submenu.append(&mi_win);
+                pack_outfit_ids.push((id_auto, pid.clone(), OutfitSetting::Auto));
+                pack_outfit_ids.push((id_def, pid.clone(), OutfitSetting::Default));
+                pack_outfit_ids.push((id_win, pid.clone(), OutfitSetting::Winter));
+
+                let _ = pack_submenu.append(&submenu);
+                pack_entries.push(PackMenuEntry::WithOutfits {
+                    manifest: pack.manifest,
+                    submenu,
+                    activate_item,
+                    outfit_items: [
+                        (OutfitSetting::Auto, mi_auto),
+                        (OutfitSetting::Default, mi_def),
+                        (OutfitSetting::Winter, mi_win),
+                    ],
+                });
+            } else {
+                let item = MenuItem::with_id(menu_id.clone(), label, true, None);
+                let _ = pack_submenu.append(&item);
+                pack_ids.push((menu_id, pid));
+                pack_entries.push(PackMenuEntry::Simple {
+                    manifest: pack.manifest,
+                    item,
+                });
+            }
         }
     }
 
@@ -243,13 +372,41 @@ pub fn init_tray(
         config.always_on_top,
         None,
     );
-    let chk_rings = CheckMenuItem::with_id(
-        id_rings.clone(),
-        s.show_rings,
+    let hud_submenu = Submenu::new(s.hud_submenu, true);
+    let cur_hud = config.resolved_hud_mode();
+    let hud_label = |mode: HudDisplayMode, base: &str| {
+        if cur_hud == mode {
+            format!("✓ {base}")
+        } else {
+            base.to_string()
+        }
+    };
+    let mi_hud_always = MenuItem::with_id(
+        id_hud_always.clone(),
+        hud_label(HudDisplayMode::Always, s.hud_always),
         true,
-        config.show_rings,
         None,
     );
+    let mi_hud_hover = MenuItem::with_id(
+        id_hud_hover.clone(),
+        hud_label(HudDisplayMode::Hover, s.hud_hover),
+        true,
+        None,
+    );
+    let mi_hud_hidden = MenuItem::with_id(
+        id_hud_hidden.clone(),
+        hud_label(HudDisplayMode::Hidden, s.hud_hidden),
+        true,
+        None,
+    );
+    let _ = hud_submenu.append(&mi_hud_always);
+    let _ = hud_submenu.append(&mi_hud_hover);
+    let _ = hud_submenu.append(&mi_hud_hidden);
+    let hud_items = [
+        (HudDisplayMode::Always, mi_hud_always),
+        (HudDisplayMode::Hover, mi_hud_hover),
+        (HudDisplayMode::Hidden, mi_hud_hidden),
+    ];
     let chk_perch = CheckMenuItem::with_id(
         id_perch.clone(),
         s.perch,
@@ -282,7 +439,7 @@ pub fn init_tray(
     let menu = Menu::new();
     let _ = menu.append(&item_vis);
     let _ = menu.append(&chk_top);
-    let _ = menu.append(&chk_rings);
+    let _ = menu.append(&hud_submenu);
     let _ = menu.append(&chk_perch);
     let _ = menu.append(&chk_follow);
     let _ = menu.append(&chk_stay_put);
@@ -310,8 +467,12 @@ pub fn init_tray(
             Some(TrayAction::ToggleVisible)
         } else if ev.id == id_top {
             Some(TrayAction::ToggleAlwaysOnTop)
-        } else if ev.id == id_rings {
-            Some(TrayAction::ToggleRings)
+        } else if ev.id == id_hud_always {
+            Some(TrayAction::SetHudMode(HudDisplayMode::Always))
+        } else if ev.id == id_hud_hover {
+            Some(TrayAction::SetHudMode(HudDisplayMode::Hover))
+        } else if ev.id == id_hud_hidden {
+            Some(TrayAction::SetHudMode(HudDisplayMode::Hidden))
         } else if ev.id == id_perch {
             Some(TrayAction::TogglePerch)
         } else if ev.id == id_follow {
@@ -343,6 +504,14 @@ pub fn init_tray(
                 .iter()
                 .find(|(id, _)| *id == ev.id)
                 .map(|(_, pack_id)| TrayAction::SwitchPack(pack_id.clone()))
+                .or_else(|| {
+                    pack_outfit_ids
+                        .iter()
+                        .find(|(id, _, _)| *id == ev.id)
+                        .map(|(_, pack_id, outfit)| {
+                            TrayAction::SwitchPackOutfit(pack_id.clone(), *outfit)
+                        })
+                })
         };
         if let Some(a) = action {
             let _ = proxy.send_event(AppEvent::TrayMenu(a));
@@ -359,13 +528,14 @@ pub fn init_tray(
     Ok(TrayHandle {
         _tray: tray,
         pack_submenu,
+        hud_submenu,
         lang_submenu,
-        pack_items,
+        pack_entries,
         pack_empty_item,
+        hud_items,
         lang_items,
         item_vis,
         chk_top,
-        chk_rings,
         chk_perch,
         chk_follow,
         chk_stay_put,

@@ -9,6 +9,10 @@ pub struct TranscriptMetrics {
     pub has_data: bool,
     pub model: String,
     pub model_short: String,
+    pub model_family: String,
+    pub tool_category: String,
+    pub turn_tool_count: u32,
+    pub subagent_count: usize,
     pub thinking_effort: String,
     pub live_status: String,
     pub input_tokens: u64,
@@ -32,6 +36,14 @@ pub struct TranscriptMetrics {
 pub enum TranscriptEvent {
     SessionSwitched { title: String },
     FocusUpdated { focus: String },
+    ModelFamilyChanged { prev: String, next: String },
+    ContextCompacted,
+    SubagentLaunched {
+        role: String,
+        subagent_type: String,
+        count: usize,
+    },
+    DrawingStarted,
     StepProgress {
         active_step: String,
         done: usize,
@@ -51,7 +63,91 @@ pub enum TranscriptEvent {
     PlanTransition { entering_exec: bool },
     StepError { detail: String },
     StepSucceeded,
-    TurnCompleted,
+    TurnCompleted { tool_count: u32 },
+}
+
+pub fn model_family(model: &str) -> &'static str {
+    let m = model.to_ascii_lowercase();
+    if m.contains("claude") || m.contains("anthropic") || m.contains("opus") || m.contains("sonnet") {
+        "claude"
+    } else if m.contains("gpt") || m.contains("openai") || m.contains("o3") || m.contains("o4") {
+        "gpt"
+    } else if m.contains("gemini")
+        || m.contains("neon")
+        || m.contains("hydrogen")
+        || m.contains("carbon")
+        || m.contains("argon")
+        || m.contains("flash")
+    {
+        "gemini"
+    } else if m.trim().is_empty() {
+        ""
+    } else {
+        "other"
+    }
+}
+
+pub fn classify_tool_category(tool_name: &str, args: Option<&Value>) -> &'static str {
+    let n = tool_name.to_ascii_lowercase();
+    if n == "invoke_subagent" {
+        let tn = args
+            .and_then(|a| a.get("TypeName").or_else(|| a.get("type_name")))
+            .and_then(unwrap_arg_str)
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if tn.contains("image") {
+            return "drawing";
+        }
+        if tn.contains("browser") {
+            return "searching";
+        }
+        return "delegating";
+    }
+    if n.contains("image") || n == "generate_image" {
+        return "drawing";
+    }
+    if matches!(
+        n.as_str(),
+        "read_file"
+            | "view_file"
+            | "view_file_outline"
+            | "view_code_item"
+            | "list_dir"
+            | "find_by_name"
+            | "grep_search"
+            | "read_terminal"
+    ) {
+        return "reading";
+    }
+    if matches!(
+        n.as_str(),
+        "edit_file"
+            | "write_file"
+            | "write_to_file"
+            | "replace_file_content"
+            | "multi_replace_file_content"
+    ) {
+        return "writing";
+    }
+    if matches!(
+        n.as_str(),
+        "run_command" | "command_status" | "send_command_input"
+    ) {
+        return "running";
+    }
+    if matches!(
+        n.as_str(),
+        "search_web" | "read_url_content" | "search_marketplace" | "browser"
+    ) {
+        return "searching";
+    }
+    if matches!(n.as_str(), "swarm" | "run_workflow") {
+        return "delegating";
+    }
+    if matches!(n.as_str(), "ask_question" | "notify_user") {
+        return "asking";
+    }
+    ""
 }
 
 #[derive(Debug, Clone, Default)]
@@ -84,6 +180,8 @@ pub fn shorten_model_name(model: &str) -> String {
         "Carbon".into()
     } else if m.contains("argon") {
         "Argon".into()
+    } else if m.contains("helium") {
+        "Helium".into()
     } else if m.contains("pro") {
         "Gemini Pro".into()
     } else if m.contains("flash-lite") {
@@ -97,7 +195,12 @@ pub fn shorten_model_name(model: &str) -> String {
     } else if is_empty_or_trimmed_empty(&model) {
         String::new()
     } else {
-        model.chars().take(14).collect()
+        model
+            .chars()
+            .take(14)
+            .collect::<String>()
+            .trim_end_matches(|c: char| c == '-' || c == '_' || c.is_whitespace())
+            .to_string()
     }
 }
 
@@ -281,8 +384,21 @@ impl TranscriptTracker {
             .or_else(|| v.get("modelName"))
             .and_then(|s| s.as_str())
         {
+            let prev_fam = self.metrics.model_family.clone();
+            let next_fam = model_family(m).to_string();
             self.metrics.model = m.to_string();
             self.metrics.model_short = shorten_model_name(m);
+            if !next_fam.is_empty() && next_fam != prev_fam {
+                self.metrics.model_family = next_fam.clone();
+                if !prev_fam.is_empty() {
+                    if let Some(ev) = events.as_deref_mut() {
+                        ev.push(TranscriptEvent::ModelFamilyChanged {
+                            prev: prev_fam,
+                            next: next_fam,
+                        });
+                    }
+                }
+            }
             let eff = extract_thinking_effort(m);
             if !eff.is_empty() {
                 self.metrics.thinking_effort = eff;
@@ -303,9 +419,17 @@ impl TranscriptTracker {
 
         if line_type == "USER_INPUT" {
             self.metrics.turn_count = self.metrics.turn_count.saturating_add(1);
+            self.metrics.turn_tool_count = 0;
+            self.metrics.subagent_count = 0;
             if let Some(content) = v.get("content").and_then(|s| s.as_str()) {
                 let is_compacted_only =
                     content.contains("<CONTEXT_SUMMARY>") && !content.contains("<USER_REQUEST>");
+                if is_compacted_only {
+                    self.metrics.tool_category = "compacting".into();
+                    if let Some(ev) = events.as_deref_mut() {
+                        ev.push(TranscriptEvent::ContextCompacted);
+                    }
+                }
                 if !is_compacted_only || self.metrics.session_title.is_empty() {
                     let title = summarize_session_title(content);
                     if !title.is_empty() {
@@ -323,6 +447,8 @@ impl TranscriptTracker {
             if !tcs.is_empty() {
                 self.metrics.tool_calls_count =
                     self.metrics.tool_calls_count.saturating_add(tcs.len() as u32);
+                self.metrics.turn_tool_count =
+                    self.metrics.turn_tool_count.saturating_add(tcs.len() as u32);
                 self.metrics.is_running = true;
                 for tc in tcs {
                     self.ingest_tool_call_activity(tc, events.as_deref_mut());
@@ -362,10 +488,13 @@ impl TranscriptTracker {
                     updated = true;
                 }
             } else if status == "DONE" && no_tools {
+                let tool_count = self.metrics.turn_tool_count;
                 self.metrics.is_running = false;
+                self.metrics.tool_category.clear();
+                self.metrics.subagent_count = 0;
                 self.metrics.live_status.clear();
                 if let Some(ev) = events.as_deref_mut() {
-                    ev.push(TranscriptEvent::TurnCompleted);
+                    ev.push(TranscriptEvent::TurnCompleted { tool_count });
                 }
                 updated = true;
             }
@@ -434,6 +563,10 @@ impl TranscriptTracker {
     ) {
         let name = tc.get("name").and_then(|s| s.as_str()).unwrap_or("");
         let args = tc.get("args");
+        let cat = classify_tool_category(name, args);
+        if !cat.is_empty() {
+            self.metrics.tool_category = cat.to_string();
+        }
         match name {
             "update_focus" => {
                 if let Some(focus) = args.and_then(|a| a.get("focus")).and_then(unwrap_arg_str) {
@@ -551,8 +684,27 @@ impl TranscriptTracker {
                     .and_then(unwrap_arg_str)
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| "子任务协作".into());
-                self.metrics.live_status = "子任务协作".into();
+                let subagent_type = args
+                    .and_then(|a| a.get("TypeName").or_else(|| a.get("type_name")))
+                    .and_then(unwrap_arg_str)
+                    .unwrap_or_default();
+                let is_img = subagent_type.to_ascii_lowercase().contains("image");
+                self.metrics.subagent_count = self.metrics.subagent_count.saturating_add(1);
+                self.metrics.live_status = if is_img {
+                    "绘图生成中".into()
+                } else {
+                    "子任务协作".into()
+                };
                 if let Some(ev) = events.as_deref_mut() {
+                    if is_img {
+                        ev.push(TranscriptEvent::DrawingStarted);
+                    } else {
+                        ev.push(TranscriptEvent::SubagentLaunched {
+                            role: role.clone(),
+                            subagent_type,
+                            count: self.metrics.subagent_count,
+                        });
+                    }
                     ev.push(TranscriptEvent::ToolActivity {
                         summary: role,
                         tool_name: name.to_string(),
@@ -562,6 +714,7 @@ impl TranscriptTracker {
                 }
             }
             "read_file" | "search_web" => {
+                let mut touched_path = None;
                 if name == "read_file" {
                     if let Some(fp) = args
                         .and_then(|a| {
@@ -572,6 +725,7 @@ impl TranscriptTracker {
                         .and_then(unwrap_arg_str)
                         .filter(|s| !s.is_empty())
                     {
+                        touched_path = Some(fp.clone());
                         if let Some(ev) = events.as_deref_mut() {
                             ev.push(TranscriptEvent::FileTouched {
                                 tool_name: name.to_string(),
@@ -580,12 +734,25 @@ impl TranscriptTracker {
                         }
                     }
                 }
+                let summary = if name == "read_file" {
+                    touched_path
+                        .as_deref()
+                        .and_then(|p| Path::new(p).file_name().and_then(|n| n.to_str()))
+                        .map(|b| format!("阅读 {b}"))
+                        .unwrap_or_else(|| "阅读源码中".into())
+                } else {
+                    "检索资料中".into()
+                };
                 if self.metrics.live_status.is_empty() {
-                    self.metrics.live_status = if name == "read_file" {
-                        "阅读源码中".into()
-                    } else {
-                        "检索资料中".into()
-                    };
+                    self.metrics.live_status = truncate_display_width(&summary, 18);
+                }
+                if let Some(ev) = events.as_deref_mut() {
+                    ev.push(TranscriptEvent::ToolActivity {
+                        summary,
+                        tool_name: name.to_string(),
+                        command: None,
+                        file_path: touched_path,
+                    });
                 }
             }
             _ => {}
@@ -804,7 +971,7 @@ mod tests {
                 ..
             } if tool_name == "edit_file" && fp.ends_with("main.rs")
         )));
-        assert!(evs.iter().any(|e| matches!(e, TranscriptEvent::TurnCompleted)));
+        assert!(evs.iter().any(|e| matches!(e, TranscriptEvent::TurnCompleted { .. })));
 
         writeln!(
             f,
@@ -843,5 +1010,30 @@ mod tests {
         assert_eq!(extract_thinking_effort("auto"), "");
         assert_eq!(truncate_display_width("感觉还可以继续优化", 16), "感觉还可以继续…");
         assert_eq!(truncate_display_width("短标题", 16), "短标题");
+    }
+
+    #[test]
+    fn model_family_and_tool_category_classification() {
+        assert_eq!(model_family("claude-4-sonnet"), "claude");
+        assert_eq!(model_family("gpt-5-codex"), "gpt");
+        assert_eq!(model_family("o3-mini"), "gpt");
+        assert_eq!(model_family("gemini-4-hydrogen-xhigh"), "gemini");
+        assert_eq!(shorten_model_name("gemini-helium-xhigh"), "Helium");
+        assert!(!shorten_model_name("gemini-3-preview-xyz").ends_with('-'));
+        assert_eq!(model_family("flash"), "gemini");
+        assert_eq!(model_family(""), "");
+
+        assert_eq!(classify_tool_category("read_file", None), "reading");
+        assert_eq!(classify_tool_category("edit_file", None), "writing");
+        assert_eq!(classify_tool_category("run_command", None), "running");
+        assert_eq!(classify_tool_category("search_web", None), "searching");
+        assert_eq!(classify_tool_category("generate_image", None), "drawing");
+        assert_eq!(classify_tool_category("ask_question", None), "asking");
+        assert_eq!(classify_tool_category("swarm", None), "delegating");
+
+        let img_args = serde_json::json!({ "TypeName": "image-generator" });
+        assert_eq!(classify_tool_category("invoke_subagent", Some(&img_args)), "drawing");
+        let browser_args = serde_json::json!({ "TypeName": "browser" });
+        assert_eq!(classify_tool_category("invoke_subagent", Some(&browser_args)), "searching");
     }
 }

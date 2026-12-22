@@ -1,7 +1,7 @@
 use crate::hook::{HookEventKind, HookPayload};
 use crate::telemetry::quota::QuotaStatus;
 use crate::telemetry::transcript::TranscriptMetrics;
-use chrono::{Local, Timelike};
+use chrono::{Datelike, Local, NaiveDate, Timelike};
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 pub enum PetPosture {
     Grounded,
     PerchedWindow,
+    SidePeekLeft,
+    SidePeekRight,
     CornerRest,
     Dragged,
 }
@@ -19,6 +21,8 @@ impl PetPosture {
         match self {
             Self::Grounded => "grounded",
             Self::PerchedWindow => "perched_window",
+            Self::SidePeekLeft => "side_peek_left",
+            Self::SidePeekRight => "side_peek_right",
             Self::CornerRest => "corner_rest",
             Self::Dragged => "dragged",
         }
@@ -64,6 +68,9 @@ pub enum Expression {
     Smug,
     Starry,
     Drowsy,
+    Dizzy,
+    Redhot,
+    Coaxed,
 }
 
 impl Expression {
@@ -81,6 +88,9 @@ impl Expression {
             "smug" => Some(Self::Smug),
             "starry" => Some(Self::Starry),
             "drowsy" => Some(Self::Drowsy),
+            "dizzy" => Some(Self::Dizzy),
+            "redhot" => Some(Self::Redhot),
+            "coaxed" => Some(Self::Coaxed),
             _ => None,
         }
     }
@@ -99,6 +109,9 @@ impl Expression {
             Self::Smug => "smug",
             Self::Starry => "starry",
             Self::Drowsy => "drowsy",
+            Self::Dizzy => "dizzy",
+            Self::Redhot => "redhot",
+            Self::Coaxed => "coaxed",
         }
     }
 
@@ -141,6 +154,19 @@ pub struct FactAggregator {
     pub has_ctx_data: bool,
     pub has_quota_data: bool,
     pub model_short: String,
+    pub model_family: String,
+    pub tool_category: String,
+    pub active_sessions: usize,
+    pub subagent_count: usize,
+    pub turn_tool_count: u32,
+    pub quota_mood: String,
+    pub quota_reset_soon: bool,
+    pub active_outfit: String,
+    pub poke_anger: u32,
+    pub last_poke: Option<Instant>,
+    pub is_sulking: bool,
+    pub session_started_at: Instant,
+    pub turn_started_at: Option<Instant>,
     pub project_name: String,
     pub thinking_effort: String,
     pub live_status: String,
@@ -185,6 +211,19 @@ impl FactAggregator {
             has_ctx_data: false,
             has_quota_data: false,
             model_short: String::new(),
+            model_family: String::new(),
+            tool_category: String::new(),
+            active_sessions: 0,
+            subagent_count: 0,
+            turn_tool_count: 0,
+            quota_mood: "unknown".into(),
+            quota_reset_soon: false,
+            active_outfit: "default".into(),
+            poke_anger: 0,
+            last_poke: None,
+            is_sulking: false,
+            session_started_at: Instant::now(),
+            turn_started_at: None,
             project_name: String::new(),
             thinking_effort: String::new(),
             live_status: String::new(),
@@ -211,6 +250,10 @@ impl FactAggregator {
         self.posture == PetPosture::PerchedWindow
     }
 
+    pub fn is_side_peeking(&self) -> bool {
+        matches!(self.posture, PetPosture::SidePeekLeft | PetPosture::SidePeekRight)
+    }
+
     pub fn is_sleeping(&self) -> bool {
         self.activity == PetActivity::Sleeping
     }
@@ -221,6 +264,11 @@ impl FactAggregator {
         self.delta_k = m.delta_k;
         self.has_ctx_data = m.has_data;
         self.model_short = m.model_short.clone();
+        self.model_family = m.model_family.clone();
+        self.tool_category = m.tool_category.clone();
+        self.active_sessions = m.active_sessions;
+        self.subagent_count = m.subagent_count;
+        self.turn_tool_count = m.turn_tool_count;
         self.thinking_effort = m.thinking_effort.clone();
         self.live_status = m.live_status.clone();
         self.session_title = m.session_title.clone();
@@ -239,6 +287,7 @@ impl FactAggregator {
             self.expression = Expression::Surprised;
             self.activity_until = Some(now + Duration::from_secs(5));
         } else if is_done {
+            self.turn_started_at = None;
             self.activity = PetActivity::Happy;
             self.expression = if self.cache_hit_pct >= 0.65 {
                 Expression::Smug
@@ -248,6 +297,9 @@ impl FactAggregator {
             self.activity_until = Some(now + Duration::from_secs(4));
         } else if working {
             let was_working = self.activity == PetActivity::Working;
+            if self.turn_started_at.is_none() {
+                self.turn_started_at = Some(now);
+            }
             self.activity = PetActivity::Working;
             if !was_working || !self.expression.is_working_steady() {
                 self.expression = if self.error_streak > 0 || self.ctx_pct >= 0.72 {
@@ -265,6 +317,15 @@ impl FactAggregator {
         self.quota_pct = if q.available { q.quota_pct } else { None };
         self.quota_reset = q.gemini_5h_reset.clone().unwrap_or_default();
         self.quota_weekly_pct = q.gemini_weekly;
+        self.quota_mood = match self.quota_pct {
+            None => "unknown".into(),
+            Some(p) if p <= 0.005 => "empty".into(),
+            Some(p) if p <= 0.12 => "critical".into(),
+            Some(p) if p <= 0.30 => "low".into(),
+            Some(_) => "ok".into(),
+        };
+        let reset_mins = parse_reset_minutes(&self.quota_reset);
+        self.quota_reset_soon = matches!((self.quota_pct, reset_mins), (Some(p), Some(m)) if p <= 0.35 && m <= 30);
     }
 
     pub fn record_transcript_command(&mut self, cmd: &str) {
@@ -356,6 +417,9 @@ impl FactAggregator {
             HookEventKind::PreInvocation | HookEventKind::PreToolUse => {
                 if self.posture != PetPosture::Dragged {
                     let was_working = self.activity == PetActivity::Working;
+                    if self.turn_started_at.is_none() {
+                        self.turn_started_at = Some(now);
+                    }
                     self.activity = PetActivity::Working;
                     if !was_working || !self.expression.is_working_steady() {
                         self.expression = if self.error_streak > 0 || self.ctx_pct >= 0.72 {
@@ -392,6 +456,7 @@ impl FactAggregator {
                 }
             }
             HookEventKind::Stop => {
+                self.turn_started_at = None;
                 let is_err = payload
                     .termination_reason
                     .as_deref()
@@ -440,13 +505,80 @@ impl FactAggregator {
         }
         self.last_headpat = Some(now);
         self.activity = PetActivity::Happy;
+        if self.is_sulking {
+            self.is_sulking = false;
+            self.poke_anger = 0;
+            self.expression = Expression::Coaxed;
+            self.activity_until = Some(now + Duration::from_secs(4));
+            return "PokeCoax".into();
+        }
+        self.poke_anger = self.poke_anger.saturating_sub(1);
         self.expression = if self.headpat_combo >= 3 {
-            Expression::WinkLaugh
+            Expression::Coaxed
         } else {
             Expression::Shy
         };
         self.activity_until = Some(now + Duration::from_secs(4));
         "UserHeadpat".into()
+    }
+
+    /// Escalating poke reaction: Surprised -> Annoyed -> Puffed -> Redhot (enters sulk) -> Sulk.
+    pub fn record_poke(&mut self) -> &'static str {
+        let now = Instant::now();
+        self.last_activity = now;
+        if self.is_sulking {
+            self.last_poke = Some(now);
+            self.activity = PetActivity::ErrorShock;
+            self.expression = Expression::Pout;
+            self.activity_until = Some(now + Duration::from_secs(4));
+            return "PokeSulk";
+        }
+        let decayed = self
+            .last_poke
+            .map(|t| now.duration_since(t) > Duration::from_secs(18))
+            .unwrap_or(true);
+        if decayed {
+            self.poke_anger = 1;
+        } else {
+            self.poke_anger = (self.poke_anger + 1).min(4);
+        }
+        self.last_poke = Some(now);
+        match self.poke_anger {
+            1 => {
+                self.activity = PetActivity::ErrorShock;
+                self.expression = Expression::Surprised;
+                self.activity_until = Some(now + Duration::from_secs(2));
+                "PokeSurprised"
+            }
+            2 => {
+                self.activity = PetActivity::ErrorShock;
+                self.expression = Expression::Jitome;
+                self.activity_until = Some(now + Duration::from_secs(3));
+                "PokeAnnoyed"
+            }
+            3 => {
+                self.activity = PetActivity::ErrorShock;
+                self.expression = Expression::Pout;
+                self.activity_until = Some(now + Duration::from_secs(4));
+                "PokePuffed"
+            }
+            _ => {
+                self.is_sulking = true;
+                self.activity = PetActivity::ErrorShock;
+                self.expression = Expression::Redhot;
+                self.activity_until = Some(now + Duration::from_secs(6));
+                "PokeRedhot"
+            }
+        }
+    }
+
+    pub fn record_shaken(&mut self) -> &'static str {
+        let now = Instant::now();
+        self.last_activity = now;
+        self.activity = PetActivity::ErrorShock;
+        self.expression = Expression::Dizzy;
+        self.activity_until = Some(now + Duration::from_secs(4));
+        "PetShaken"
     }
 
     pub fn record_tail_poke(&mut self) -> String {
@@ -495,6 +627,18 @@ impl FactAggregator {
                 self.expression = Expression::Smile;
             }
         }
+        if self.is_sulking {
+            if self
+                .last_poke
+                .is_some_and(|t| now.duration_since(t) >= Duration::from_secs(14))
+            {
+                self.is_sulking = false;
+                self.poke_anger = 0;
+                if self.activity == PetActivity::Idle {
+                    self.expression = Expression::Calm;
+                }
+            }
+        }
         let idle = now.duration_since(self.last_activity).as_secs_f32();
         if self.activity == PetActivity::Idle && idle >= idle_sleep_secs * 0.75 {
             self.expression = Expression::Drowsy;
@@ -532,6 +676,15 @@ impl FactAggregator {
             if self.is_perched() { "true" } else { "false" }.into(),
         );
         scalars.insert(
+            "side_peek_side".into(),
+            match self.posture {
+                PetPosture::SidePeekLeft => "left",
+                PetPosture::SidePeekRight => "right",
+                _ => "",
+            }
+            .into(),
+        );
+        scalars.insert(
             "is_late_night".into(),
             if hour >= 23.0 || hour < 5.0 {
                 "true"
@@ -563,6 +716,26 @@ impl FactAggregator {
             .into(),
         );
         scalars.insert("model_short".into(), self.model_short.clone());
+        scalars.insert("model_family".into(), self.model_family.clone());
+        scalars.insert("tool_category".into(), self.tool_category.clone());
+        scalars.insert("quota_mood".into(), self.quota_mood.clone());
+        scalars.insert("time_slot".into(), time_slot_for(now_local.hour()).into());
+        let fest = festival_for(now_local.date_naive()).unwrap_or("");
+        scalars.insert("festival".into(), fest.into());
+        scalars.insert("outfit".into(), self.active_outfit.clone());
+        scalars.insert(
+            "is_friday_evening".into(),
+            if is_friday_evening(now_local.date_naive(), now_local.hour()) {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+        );
+        scalars.insert(
+            "is_sulking".into(),
+            if self.is_sulking { "true" } else { "false" }.into(),
+        );
         scalars.insert("project_name".into(), self.project_name.clone());
         scalars.insert("thinking_effort".into(), self.thinking_effort.clone());
         scalars.insert("live_status".into(), self.live_status.clone());
@@ -595,6 +768,20 @@ impl FactAggregator {
         numbers.insert("hour".into(), hour);
         numbers.insert("idle_secs".into(), idle_secs);
         numbers.insert("headpat_combo".into(), self.headpat_combo as f64);
+        numbers.insert("active_sessions".into(), self.active_sessions as f64);
+        numbers.insert("subagent_count".into(), self.subagent_count as f64);
+        numbers.insert("turn_tool_count".into(), self.turn_tool_count as f64);
+        numbers.insert("poke_anger".into(), self.poke_anger as f64);
+        let session_mins = Instant::now()
+            .duration_since(self.session_started_at)
+            .as_secs_f64()
+            / 60.0;
+        numbers.insert("session_mins".into(), session_mins);
+        let turn_secs = self
+            .turn_started_at
+            .map(|t| Instant::now().duration_since(t).as_secs_f64())
+            .unwrap_or(0.0);
+        numbers.insert("turn_secs".into(), turn_secs);
 
         FactBag { scalars, numbers }
     }
@@ -640,6 +827,82 @@ impl FactAggregator {
         } else if lower.contains("go test") || lower.contains("go build") {
             self.lang_stack = "go".into();
         }
+    }
+}
+
+pub fn parse_reset_minutes(s: &str) -> Option<i64> {
+    let t = s.trim();
+    if t.is_empty() {
+        return None;
+    }
+    if t == "即将刷新" || t.eq_ignore_ascii_case("soon") {
+        return Some(0);
+    }
+    if t.contains('d') {
+        return None;
+    }
+    if let Some((h_str, rest)) = t.split_once('h') {
+        let h: i64 = h_str.trim().parse().ok()?;
+        let m: i64 = rest.trim_end_matches('m').trim().parse().unwrap_or(0);
+        return Some(h * 60 + m);
+    }
+    if let Some(m_str) = t.strip_suffix('m') {
+        return m_str.trim().parse().ok();
+    }
+    None
+}
+
+pub fn time_slot_for(hour: u32) -> &'static str {
+    match hour {
+        5..=10 => "morning",
+        11..=13 => "noon",
+        14..=17 => "afternoon",
+        18..=22 => "evening",
+        2..=4 => "dawn",
+        _ => "night",
+    }
+}
+
+pub fn is_friday_evening(date: NaiveDate, hour: u32) -> bool {
+    date.weekday() == chrono::Weekday::Fri && hour >= 17
+}
+
+pub fn is_winter_season(date: NaiveDate) -> bool {
+    let m = date.month();
+    let d = date.day();
+    (m == 12 && d >= 20) || m == 1 || (m == 2 && d <= 20)
+}
+
+pub fn festival_for(date: NaiveDate) -> Option<&'static str> {
+    let m = date.month();
+    let d = date.day();
+    if m == 10 && d == 31 {
+        return Some("fest_halloween");
+    }
+    if m == 12 && (d == 24 || d == 25) {
+        return Some("fest_christmas");
+    }
+    if m == 1 && d == 1 {
+        return Some("fest_newyear");
+    }
+    if m == 10 && d == 1 {
+        return Some("fest_national");
+    }
+    let iso = format!("{:04}-{:02}-{:02}", date.year(), m, d);
+    match iso.as_str() {
+        "2026-02-17" | "2027-02-06" | "2028-01-26" | "2029-02-13" | "2030-02-03" => {
+            Some("fest_spring")
+        }
+        "2026-03-03" | "2027-02-20" | "2028-02-09" | "2029-02-27" | "2030-02-17" => {
+            Some("fest_lantern")
+        }
+        "2026-06-19" | "2027-06-09" | "2028-05-28" | "2029-06-16" | "2030-06-05" => {
+            Some("fest_dragonboat")
+        }
+        "2026-09-25" | "2027-09-15" | "2028-10-03" | "2029-09-22" | "2030-09-12" => {
+            Some("fest_midautumn")
+        }
+        _ => None,
     }
 }
 
@@ -800,5 +1063,66 @@ mod tests {
         assert_eq!(agg.activity, PetActivity::Happy);
         assert_eq!(agg.expression, Expression::Smug);
         assert_eq!(agg.posture, PetPosture::PerchedWindow);
+        assert!(agg.turn_started_at.is_none());
+    }
+
+    #[test]
+    fn poke_escalation_coax_and_shake_state_transitions() {
+        let mut agg = FactAggregator::new();
+        assert_eq!(agg.record_poke(), "PokeSurprised");
+        assert_eq!(agg.record_poke(), "PokeAnnoyed");
+        assert_eq!(agg.record_poke(), "PokePuffed");
+        assert_eq!(agg.record_poke(), "PokeRedhot");
+        assert_eq!(agg.expression, Expression::Redhot);
+        assert!(agg.is_sulking);
+        assert_eq!(agg.record_poke(), "PokeSulk");
+        assert_eq!(agg.record_headpat(), "PokeCoax");
+        assert_eq!(agg.expression, Expression::Coaxed);
+        assert!(!agg.is_sulking);
+        assert_eq!(agg.record_headpat(), "UserHeadpat");
+        assert_eq!(agg.record_shaken(), "PetShaken");
+        assert_eq!(agg.expression, Expression::Dizzy);
+    }
+
+    #[test]
+    fn calendar_time_slot_and_reset_parsing_helpers() {
+        assert_eq!(parse_reset_minutes("即将刷新"), Some(0));
+        assert_eq!(parse_reset_minutes("soon"), Some(0));
+        assert_eq!(parse_reset_minutes("25m"), Some(25));
+        assert_eq!(parse_reset_minutes("1h 15m"), Some(75));
+        assert_eq!(parse_reset_minutes("2d 3h"), None);
+
+        assert_eq!(time_slot_for(7), "morning");
+        assert_eq!(time_slot_for(12), "noon");
+        assert_eq!(time_slot_for(15), "afternoon");
+        assert_eq!(time_slot_for(20), "evening");
+        assert_eq!(time_slot_for(23), "night");
+        assert_eq!(time_slot_for(3), "dawn");
+
+        let fri = NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+        assert!(is_friday_evening(fri, 18));
+        assert!(!is_friday_evening(fri, 10));
+
+        assert!(is_winter_season(NaiveDate::from_ymd_opt(2026, 12, 25).unwrap()));
+        assert!(is_winter_season(NaiveDate::from_ymd_opt(2027, 1, 15).unwrap()));
+        assert!(!is_winter_season(NaiveDate::from_ymd_opt(2026, 7, 1).unwrap()));
+
+        assert_eq!(
+            festival_for(NaiveDate::from_ymd_opt(2026, 10, 31).unwrap()),
+            Some("fest_halloween")
+        );
+        assert_eq!(
+            festival_for(NaiveDate::from_ymd_opt(2026, 12, 25).unwrap()),
+            Some("fest_christmas")
+        );
+        assert_eq!(
+            festival_for(NaiveDate::from_ymd_opt(2026, 2, 17).unwrap()),
+            Some("fest_spring")
+        );
+        assert_eq!(
+            festival_for(NaiveDate::from_ymd_opt(2026, 9, 25).unwrap()),
+            Some("fest_midautumn")
+        );
+        assert_eq!(festival_for(NaiveDate::from_ymd_opt(2026, 4, 8).unwrap()), None);
     }
 }

@@ -740,6 +740,695 @@ predicates = [
   { key = "event_kind", op = "eq", value = "DialogueReloaded" },
 ]
 
+# --- Rich Multi-State & Seasonal Commentary Rules ---
+
+[[rules]]
+id = "session_start_fest_halloween"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_halloween"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_halloween" },
+]
+
+[[rules]]
+id = "session_start_fest_christmas"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_christmas"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_christmas" },
+]
+
+[[rules]]
+id = "session_start_fest_newyear"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_newyear"
+expression = "starry"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_newyear" },
+]
+
+[[rules]]
+id = "session_start_fest_spring"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_spring"
+expression = "starry"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_spring" },
+]
+
+[[rules]]
+id = "session_start_fest_lantern"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_lantern"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_lantern" },
+]
+
+[[rules]]
+id = "session_start_fest_dragonboat"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_dragonboat"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_dragonboat" },
+]
+
+[[rules]]
+id = "session_start_fest_midautumn"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_midautumn"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_midautumn" },
+]
+
+[[rules]]
+id = "session_start_fest_national"
+topic = "greeting"
+priority = 20
+urgency = 6
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_fest_national"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "festival", op = "eq", value = "fest_national" },
+]
+
+[[rules]]
+id = "session_start_morning"
+topic = "greeting"
+priority = 12
+urgency = 5
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_greet_morning"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "time_slot", op = "eq", value = "morning" },
+]
+
+[[rules]]
+id = "session_start_noon"
+topic = "greeting"
+priority = 12
+urgency = 5
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_greet_noon"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "time_slot", op = "eq", value = "noon" },
+]
+
+[[rules]]
+id = "session_start_afternoon"
+topic = "greeting"
+priority = 12
+urgency = 5
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_greet_afternoon"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "time_slot", op = "eq", value = "afternoon" },
+]
+
+[[rules]]
+id = "session_start_evening"
+topic = "greeting"
+priority = 12
+urgency = 5
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_greet_evening"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "time_slot", op = "eq", value = "evening" },
+]
+
+[[rules]]
+id = "session_start_night"
+topic = "greeting"
+priority = 12
+urgency = 5
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_greet_night"
+expression = "drowsy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "time_slot", op = "eq", value = "night" },
+]
+
+[[rules]]
+id = "session_start_dawn"
+topic = "greeting"
+priority = 12
+urgency = 5
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_greet_dawn"
+expression = "drowsy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "time_slot", op = "eq", value = "dawn" },
+]
+
+[[rules]]
+id = "tool_activity_reading"
+topic = "live_tool"
+priority = 10
+urgency = 2
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_tool_reading"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ToolActivity" },
+  { key = "tool_category", op = "eq", value = "reading" },
+]
+
+[[rules]]
+id = "tool_activity_writing"
+topic = "live_tool"
+priority = 10
+urgency = 2
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_tool_writing"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ToolActivity" },
+  { key = "tool_category", op = "eq", value = "writing" },
+]
+
+[[rules]]
+id = "tool_activity_running"
+topic = "live_tool"
+priority = 10
+urgency = 2
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_tool_running"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ToolActivity" },
+  { key = "tool_category", op = "eq", value = "running" },
+]
+
+[[rules]]
+id = "tool_activity_searching"
+topic = "live_tool"
+priority = 10
+urgency = 2
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_tool_searching"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ToolActivity" },
+  { key = "tool_category", op = "eq", value = "searching" },
+]
+
+[[rules]]
+id = "tool_activity_drawing"
+topic = "live_tool"
+priority = 10
+urgency = 2
+cooldown_secs = 14.0
+weight = 1.2
+entry = "entry_tool_drawing"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ToolActivity" },
+  { key = "tool_category", op = "eq", value = "drawing" },
+]
+
+[[rules]]
+id = "tool_drawing"
+topic = "live_drawing"
+priority = 14
+urgency = 5
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_tool_drawing"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ToolDrawing" },
+]
+
+[[rules]]
+id = "subagent_start"
+topic = "subagent"
+priority = 14
+urgency = 5
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_subagent_start"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "SubagentStart" },
+]
+
+[[rules]]
+id = "subagent_many"
+topic = "subagent"
+priority = 16
+urgency = 6
+cooldown_secs = 15.0
+weight = 1.0
+entry = "entry_subagent_many"
+expression = "smug"
+predicates = [
+  { key = "event_kind", op = "eq", value = "SubagentMany" },
+]
+
+[[rules]]
+id = "context_compact"
+topic = "ctx_alert"
+priority = 16
+urgency = 7
+cooldown_secs = 30.0
+weight = 1.0
+entry = "entry_context_compact"
+expression = "pout"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "ContextCompact" },
+]
+
+[[rules]]
+id = "context_high"
+topic = "ctx_alert"
+priority = 14
+urgency = 6
+cooldown_secs = 60.0
+weight = 1.0
+entry = "entry_context_high"
+expression = "jitome"
+predicates = [
+  { key = "event_kind", op = "eq", value = "ContextHigh" },
+]
+
+[[rules]]
+id = "turn_done_big"
+topic = "done"
+priority = 16
+urgency = 7
+cooldown_secs = 12.0
+weight = 1.0
+entry = "entry_turn_done_big"
+expression = "smug"
+predicates = [
+  { key = "event_kind", op = "eq", value = "TurnDoneBig" },
+]
+
+[[rules]]
+id = "multi_session_busy"
+topic = "multi_sess"
+priority = 12
+urgency = 4
+cooldown_secs = 60.0
+weight = 1.0
+entry = "entry_multi_busy"
+expression = "smug"
+predicates = [
+  { key = "event_kind", op = "eq", value = "MultiSessionBusy" },
+]
+
+[[rules]]
+id = "multi_session_swamped"
+topic = "multi_sess"
+priority = 14
+urgency = 6
+cooldown_secs = 60.0
+weight = 1.0
+entry = "entry_multi_swamped"
+expression = "surprised"
+predicates = [
+  { key = "event_kind", op = "eq", value = "MultiSessionSwamped" },
+]
+
+[[rules]]
+id = "long_run"
+topic = "working"
+priority = 10
+urgency = 3
+cooldown_secs = 60.0
+weight = 1.0
+entry = "entry_long_run"
+expression = "jitome"
+predicates = [
+  { key = "event_kind", op = "eq", value = "LongRun" },
+]
+
+[[rules]]
+id = "model_rival_claude"
+topic = "rival"
+priority = 16
+urgency = 7
+cooldown_secs = 120.0
+weight = 1.0
+entry = "entry_rival_claude"
+expression = "pout"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "ModelRivalClaude" },
+]
+
+[[rules]]
+id = "model_rival_gpt"
+topic = "rival"
+priority = 16
+urgency = 7
+cooldown_secs = 120.0
+weight = 1.0
+entry = "entry_rival_gpt"
+expression = "pout"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "ModelRivalGpt" },
+]
+
+[[rules]]
+id = "model_back_gemini"
+topic = "rival"
+priority = 16
+urgency = 7
+cooldown_secs = 60.0
+weight = 1.0
+entry = "entry_rival_back"
+expression = "shy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "ModelBackGemini" },
+]
+
+[[rules]]
+id = "quota_low"
+topic = "quota_alert"
+priority = 14
+urgency = 6
+cooldown_secs = 180.0
+weight = 1.0
+entry = "entry_quota_low"
+expression = "pout"
+predicates = [
+  { key = "event_kind", op = "eq", value = "QuotaLow" },
+]
+
+[[rules]]
+id = "quota_critical"
+topic = "quota_alert"
+priority = 16
+urgency = 8
+cooldown_secs = 120.0
+weight = 1.0
+entry = "entry_quota_critical"
+expression = "aggrieved"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "QuotaCritical" },
+]
+
+[[rules]]
+id = "quota_empty"
+topic = "quota_alert"
+priority = 18
+urgency = 10
+cooldown_secs = 60.0
+weight = 1.0
+entry = "entry_quota_empty"
+expression = "aggrieved"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "QuotaEmpty" },
+]
+
+[[rules]]
+id = "quota_reset_soon"
+topic = "quota_alert"
+priority = 15
+urgency = 7
+cooldown_secs = 120.0
+weight = 1.0
+entry = "entry_quota_reset_soon"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "QuotaResetSoon" },
+]
+
+[[rules]]
+id = "poke_surprised"
+topic = "poke"
+priority = 15
+urgency = 8
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_poke_surprised"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PokeSurprised" },
+]
+
+[[rules]]
+id = "poke_annoyed"
+topic = "poke"
+priority = 16
+urgency = 8
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_poke_annoyed"
+expression = "jitome"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PokeAnnoyed" },
+]
+
+[[rules]]
+id = "poke_puffed"
+topic = "poke"
+priority = 17
+urgency = 9
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_poke_puffed"
+expression = "pout"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PokePuffed" },
+]
+
+[[rules]]
+id = "poke_redhot"
+topic = "poke"
+priority = 18
+urgency = 10
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_poke_redhot"
+expression = "aggrieved"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PokeRedhot" },
+]
+
+[[rules]]
+id = "poke_sulk"
+topic = "poke"
+priority = 18
+urgency = 9
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_poke_sulk"
+expression = "pout"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PokeSulk" },
+]
+
+[[rules]]
+id = "poke_coax"
+topic = "headpat"
+priority = 19
+urgency = 9
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_poke_coax"
+expression = "shy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PokeCoax" },
+]
+
+[[rules]]
+id = "pet_shaken"
+topic = "shaken"
+priority = 18
+urgency = 9
+cooldown_secs = 2.0
+weight = 1.0
+entry = "entry_pet_shaken"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "PetShaken" },
+]
+
+[[rules]]
+id = "long_session"
+topic = "care"
+priority = 12
+urgency = 4
+cooldown_secs = 300.0
+weight = 1.0
+entry = "entry_long_session"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "eq", value = "LongSession" },
+]
+
+[[rules]]
+id = "friday_evening"
+topic = "care"
+priority = 12
+urgency = 5
+cooldown_secs = 600.0
+weight = 1.0
+entry = "entry_friday_evening"
+expression = "wink_laugh"
+predicates = [
+  { key = "event_kind", op = "eq", value = "FridayEvening" },
+]
+
+[[rules]]
+id = "side_peek_attach"
+topic = "side_peek"
+priority = 16
+urgency = 6
+cooldown_secs = 4.0
+weight = 1.0
+entry = "entry_side_peek_attach"
+expression = "shy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SidePeekAttach" },
+]
+
+[[rules]]
+id = "side_peek_found"
+topic = "side_peek"
+priority = 18
+urgency = 7
+cooldown_secs = 6.0
+weight = 1.0
+entry = "entry_side_peek_found"
+expression = "surprised"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SidePeekFound" },
+]
+
+[[rules]]
+id = "side_peek_idle"
+topic = "side_peek"
+priority = 8
+urgency = 2
+cooldown_secs = 60.0
+weight = 1.0
+entry = "entry_side_peek_idle"
+expression = "calm"
+predicates = [
+  { key = "event_kind", op = "eq", value = "SidePeekIdle" },
+]
+
+[[rules]]
+id = "run_wall_bonk"
+topic = "bonk"
+priority = 19
+urgency = 8
+cooldown_secs = 5.0
+weight = 1.0
+entry = "entry_run_wall_bonk"
+expression = "dizzy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "RunWallBonk" },
+]
+
+[[rules]]
+id = "app_quit"
+topic = "farewell"
+priority = 25
+urgency = 10
+cooldown_secs = 0.0
+weight = 1.0
+entry = "entry_app_quit"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "AppQuit" },
+]
+
 # ==============================================================================
 # Stage 3: Multi-Layer Scoped 4-Personality Recursive CFG Grammar
 # ==============================================================================
@@ -762,20 +1451,20 @@ sfx_nya = [
 ]
 
 not_doubao = [
-  { text = "（不准叫我大豆包！）", weight = 1.0, tags = ["lex:doubao"] },
-  { text = "（才不是什么大豆包喵！）", weight = 0.8, tags = ["lex:doubao", "sfx:nya"] },
-  { text = "（我是高贵的异瞳星光猫娘！）", weight = 0.8, tags = ["lex:doubao"] },
-  { text = "（紫蓝星光涂装跟某包完全不一样好吧……）", weight = 0.7, tags = ["lex:doubao"] },
+  { text = "不准叫我大豆包！", weight = 1.0, tags = ["lex:doubao"] },
+  { text = "才不是什么大豆包喵！", weight = 0.8, tags = ["lex:doubao", "sfx:nya"] },
+  { text = "我是高贵的异瞳星光猫娘！", weight = 0.8, tags = ["lex:doubao"] },
+  { text = "紫蓝星光涂装跟某包完全不一样好吧……", weight = 0.7, tags = ["lex:doubao"] },
   { text = "", weight = 2.4 },
 ]
 
 tail_emote = [
-  { text = "（尾巴轻轻一甩）", weight = 1.0, tags = ["act:tail"] },
-  { text = "（猫耳雷达微转）", weight = 1.0, tags = ["act:ear"] },
-  { text = "（头顶呆毛翘起）", weight = 0.9, tags = ["act:ahoge"] },
-  { text = "（异瞳微光闪烁）", weight = 0.8, tags = ["act:eye"] },
-  { text = "（脚尖晃了半圈）", weight = 0.8, tags = ["act:foot"] },
-  { text = "", weight = 1.5 },
+  { text = "", weight = 3.0 },
+  { text = "嗯哼~", weight = 1.0 },
+  { text = "嘿嘿~", weight = 1.0 },
+  { text = "喵呜~", weight = 0.9, tags = ["sfx:nya"] },
+  { text = "好耶~", weight = 0.8 },
+  { text = "记好咯~", weight = 0.8 },
 ]
 
 # --- Session Start ---
@@ -807,14 +1496,14 @@ opener_start_playful = [
   "今日限定好运 buff 已直接贴在你的光标上",
 ]
 opener_start_cat = [
-  "猫耳朵唰地竖起来了",
-  "甩甩蓬松尾巴打个招呼",
+  "呀，我精神满满上线啦",
+  "哈喽哈喽，哈基米报道",
   "刚在任务栏晒完虚拟太阳",
-  "用肉垫踩踩键盘确认手感",
-  "发出呼噜呼噜的开机问候声",
+  "今天敲键盘的手感肯定超顺",
+  "呼噜呼噜~ 开机问候送达",
 ]
 opener_start_jitome = [
-  "半睁着死鱼眼过来报道啦",
+  "哈啊……勉强打起精神来报道啦",
   "让我瞧瞧今天又准备重构哪一坨代码……",
   "已经做好看你连踩三个低级拼写错误的心理准备了",
   "咳，这版改动要是敢漏单测我可是会嫌弃的哦",
@@ -1123,7 +1812,7 @@ entry_session_switched = [
 ]
 switch_lead_tsun = ["哼，新开张的舞台换成了", "转战到新目标", "姑且把监控雷达对准了"]
 switch_lead_playful = ["哗啦翻开新篇章", "星光罗盘转向了", "新航线锁定"]
-switch_lead_cat = ["轻巧跳上新窗口标题栏", "猫爪一跃切进", "甩甩尾巴凑近新地盘"]
+switch_lead_cat = ["新窗口来咯，切进", "发现新地盘，来看", "换战场啦，跟进"]
 switch_lead_jitome = ["又换了一个盘子啊——这回是", "视线从旧记录挪到了", "姑且记住新工作名"]
 switch_body_tsun = ["这次可别半途把上下文炸掉呀。", "先把需求看透了再开敲哦。"]
 switch_body_playful = ["带着满格热情继续陪你一路冲刺~", "左边的状态小窗也同步切过来啦！"]
@@ -1139,8 +1828,8 @@ entry_waiting_user_input = [
   "[mood=#pick_mood#]叮叮——！AGY 停下来在等你确认呢，#wait_call_${mood}# #sfx_nya#",
 ]
 wait_open_tsun = ["喂喂别发呆啦！", "耳朵都竖高八度了怎么还不切回去？", "紧急呼叫屏幕前那位！"]
-wait_open_playful = ["四角星叮当闪亮提醒！", "前方出现需要你亲自拍板的分支路口~", "举高小旗子朝你挥手手！"]
-wait_open_cat = ["猫爪拼命扒拉桌面通知你——", "尾巴尖啪啪轻拍屏幕提示音！", "突然停住抬头朝你眨眼看过去~"]
+wait_open_playful = ["四角星叮当闪亮提醒！", "前方出现需要你亲自拍板的分支路口~", "喂喂，快看这边！"]
+wait_open_cat = ["喵呜！快看这边通知你——", "喂喂，AGY 等你拍板呢！", "快回神啦，那边停下来等你咯~"]
 wait_open_jitome = ["盯着停住不动的对话栏看半天了……", "再不切过去点确认，AGY 都要跟着发呆了。", "……快去回它一句呀。"]
 wait_call_tsun = ["快切回工作窗口看清楚问题！", "别晾着人家太久嘛。"]
 wait_call_playful = ["一点快捷面板里的「唤起AGY」就能直接跳过去哦~", "去选好方案继续飙车啦！"]
@@ -1175,11 +1864,11 @@ entry_plan_to_review = [
 ]
 review_lead_tsun = ["停下来复核一遍总比一路写崩强", "哼，总算想起回头审审计划啦"]
 review_lead_playful = ["AGY 切回方案复核台整理思路啦", "用放大镜再把计划边角打磨一圈~"]
-review_lead_cat = ["跳上控制台仔细核对步骤小纸条", "缩起爪爪静心复盘路线图"]
+review_lead_cat = ["先停下来核对一遍步骤小纸条", "咱们静下心复盘一下路线图"]
 review_lead_jitome = ["……先检查清楚方向对不对再接着冲也不迟", "用冷静死鱼眼逐条检阅方案漏洞"]
 review_body_tsun = ["顺便准备同步最新状态啦。", "省得走弯路返工。"]
 review_body_playful = ["琢磨清楚再动手一定会倍儿快！", "本喵也在旁边悄悄对齐认知~"]
-review_body_cat = ["歪着脑袋认真听策略讨论中。", "等敲定了我就继续摇尾巴出发！"]
+review_body_cat = ["我在认真听策略讨论呢。", "等敲定了我就继续出发！"]
 review_body_jitome = ["可别漏掉了边界验证这一条。", "审完再上路才像成熟开发者嘛。"]
 
 entry_step_progress = [
@@ -1188,7 +1877,7 @@ entry_step_progress = [
 ]
 prog_lead_tsun = ["哼，还算稳健的推进", "按清单一步步往前挪咯"]
 prog_lead_playful = ["噔噔~ 步步落实中", "任务进度条欢快往前跳了一格"]
-prog_lead_cat = ["爪爪敲敲清单划出当前项", "尾巴跟着步骤条摆到下一个点"]
+prog_lead_cat = ["清单划到当前项啦", "进度推进到下一个点咯"]
 prog_lead_jitome = ["记账中——当前这格叫", "姑且确认还在正轨上"]
 
 entry_focus_updated = [
@@ -1197,7 +1886,7 @@ entry_focus_updated = [
 ]
 focus_lead_tsun = ["这一步的重心切到了", "本喵帮你记清当下目标"]
 focus_lead_playful = ["星光探照灯照亮了", "全息备忘录刷新状态"]
-focus_lead_cat = ["猫耳唰地转向那边的", "凑近屏幕边边跟上这步"]
+focus_lead_cat = ["注意力切到这边的", "赶紧跟上这一步的"]
 focus_lead_jitome = ["……现在轮到去啃", "把视线稳稳钉在这处"]
 
 entry_tool_activity = [
@@ -1257,7 +1946,7 @@ entry_stop_done = [
 ]
 done_open_tsun = ["哼，还算像样嘛", "总算没让我白蹲这一轮", "勉强给你打 96 分吧", "这次姑且算你稳稳过关"]
 done_open_playful = ["叮铃~ 任务漂亮达成", "丝滑落地！", "哈基米和星光牌监工大胜利", "全彩烟花小星星放起来啦"]
-done_open_cat = ["伸个长长的猫猫懒腰", "踩奶式鼓掌庆祝一下", "耳朵开心得左抖右抖", "尾巴唰地竖成凯旋小红旗"]
+done_open_cat = ["呼~ 终于大功告成啦", "太棒啦，完美通关", "好耶，这波干得漂亮", "凯旋大胜利喵"]
 done_open_jitome = ["……行吧，总算干干净净收尾了", "勉强给出一个合格的小对勾", "居然真的一次交卷没搞砸呢"]
 
 done_tail_tsun = ["记得自己复核下边界情况。", "要不是本喵盯着，差点漏个小细节哦。", "收好工具别忘了确认最终 diff。"]
@@ -1269,13 +1958,13 @@ entry_high_cache = [
   "哇哦！Prompt 缓存命中率有 #cache_num# 耶，省 Token 小天才就是你喵~",
   "缓存命中 #cache_num# ，这下跑多轮也超省配额，给你拍拍猫爪！",
   "CTX 才用 #ctx_num# 且缓存高达 #cache_num# ——丝滑又省钱的完美状态！",
-  "嘿嘿（得意叉腰）#cache_num# 的缓存命中率，本喵在后台帮忙照看上下文可没白蹲哦！",
+  "嘿嘿，#cache_num# 的缓存命中率！本喵在后台帮忙照看上下文可没白蹲哦！",
 ]
 entry_high_ctx = [
   "Context 占用已经 #ctx_num# 了喵！再塞下去本喵小脑袋也要装不下啦……",
   "提醒小哨兵报数：当前 CTX #ctx_num# ，差不多可以考虑开新会话减减负咯。",
   "上下文条快飙到 #ctx_num# 啦，长对话容易让注意力和响应变慢哦~",
-  "（眯起死鱼眼指着进度环）CTX #ctx_num# 咯，确定不切新会话顺一下记忆吗？",
+  "喂，CTX 都 #ctx_num# 咯，确定不切新会话顺一下记忆吗？",
 ]
 entry_low_quota = [
   "警报警报！5 小时配额只剩 #quota_num# 了，接下来的任务要挑关键的跑喵！",
@@ -1291,7 +1980,7 @@ entry_headpat_shy = [
 ]
 pat_shy_lead_tsun = ["喂、喂！", "别突然把手伸过来啦！", "谁准你乱摸的啊！", "哼……不许蹭得太乱！"]
 pat_shy_lead_playful = ["呀~ 猝不及防的摸头攻击！", "星光发饰被你碰得晃来晃去啦~", "捕捉到温暖的光标手掌~", "收到一份超级温柔的安抚能量！"]
-pat_shy_lead_cat = ["呼咪……", "耳朵瞬间压低了一厘米——", "呆毛一下子翘成小问号了！", "乖乖把头顶蹭进你手心里……"]
+pat_shy_lead_cat = ["呼咪……", "唔，怎么突然摸这里——", "呀，发夹都要碰歪啦！", "唔……再多摸一下也不是不行……"]
 pat_shy_lead_jitome = ["……你突然拿鼠标蹭我头算哪门子开发步骤啊。", "虽、虽然摆出厌世脸但其实并没躲开……", "真是拿你这双管不住的手没办法……"]
 
 pat_shy_body = [
@@ -1347,8 +2036,8 @@ hud_report_prefix_jitome = ["面板都要藏起来的懒鬼就靠本喵口头播
 
 perch_lead = [
   "咻——稳稳降落在窗口边缘啦",
-  "猫爪一勾，轻巧坐上标题栏",
-  "着陆成功！小腿晃悠悠垂在窗外啦",
+  "嘿咻，稳稳坐上标题栏啦",
+  "着陆成功！窗沿视野真棒~",
   "嘿咻，占领这块风水宝地",
 ]
 perch_feel_tsun = ["这个高度看你的代码破绽一目了然", "先说好，别突然把窗口最小化把我抖掉哦"]
@@ -1374,7 +2063,7 @@ drop_open = [
 drop_land_tsun = ["哼，下回关窗口前先提醒本喵一声嘛！", "差点摔乱我的小裙摆，赔我摸摸头！"]
 drop_land_playful = ["咻——稳稳滑回屏幕角落降落成功~", "惊险刺激的窗边高空跳伞满分着陆！"]
 drop_land_cat = ["四只猫爪精准弹射缓冲着地~", "吓得尾巴炸成大松鼠了呜……"]
-drop_land_jitome = ["……下次关窗口前至少先看我一眼好吗！", "冷漠降落后把呆毛整回原状。"]
+drop_land_jitome = ["……下次关窗口前至少先看我一眼好吗！", "……好歹稳稳着陆了，下次关窗口前提醒我一声。"]
 
 entry_agy_turn_done = [
   "[mood=#pick_mood#]#agy_done_lead_${mood}#，#done_tail_${mood}# #sfx_nya#",
@@ -1382,7 +2071,7 @@ entry_agy_turn_done = [
 ]
 agy_done_lead_tsun = ["喂，AGY 终于敲完这轮了，快来验收吧", "总算看到结束信号了，本喵都帮你盯好着呢"]
 agy_done_lead_playful = ["叮咚——AGY 刚刚完成了一轮任务~", "星光广播：你的 Antigravity 已输出完毕！"]
-agy_done_lead_cat = ["猫耳竖起捕捉到完成通知喵", "AGY 停笔休息了，可以切过去看看结果~"]
+agy_done_lead_cat = ["收到完成通知啦喵", "AGY 停笔休息了，可以切过去看看结果~"]
 agy_done_lead_jitome = ["哦豁，AGY 总算停笔咯——过来验收成果吧", "先说好，有哪里不顺眼就趁热让它接着改"]
 agy_done_body = [
   "快瞄一眼上下文和改动是不是符合你的预期~",
@@ -1398,7 +2087,7 @@ drag_open = [
 ]
 drag_end_tsun = ["快找个稳当的窗口放我下来！", "要是不小心摔着呆毛我跟你急！"]
 drag_end_playful = ["是要把我搬去哪块屏幕上看风景呀？", "坐高空缆车咯——稍微慢一点点！"]
-drag_end_cat = ["四只爪爪下意识在空中踩空气……", "耳尖紧张得全贴平了喵！"]
+drag_end_cat = ["喂喂脚都沾不到地了啦……", "慢一点慢一点，本喵有点紧张喵！"]
 drag_end_jitome = ["……这难道是什么最新型代码调试搬运法吗。", "放稳以后记得摸一下当空中运费哦。"]
 
 entry_tail_poke = [
@@ -1409,7 +2098,7 @@ tail_open = [
   "唔喵？！",
   "呀——！尾巴根部好敏感的！",
   "喂！怎么突然偷袭本喵尾巴！",
-  "抖了一下……！",
+  "呜哇，吓我一跳！",
 ]
 tail_react_tsun = [
   "再乱抓的话我就用蓬松尾巴狠狠扫你鼠标指针！",
@@ -1424,10 +2113,10 @@ tail_react_playful = [
 tail_react_cat = [
   "猫耳瞬间炸成避雷针啦！",
   "尾巴咻地卷起来护住，不给偷袭了~",
-  "尾尖一抖一抖抗议中……",
+  "再戳我可要正式抗议咯……",
 ]
 tail_react_jitome = [
-  "……（默默记下你偷袭尾巴的罪证一条）",
+  "……很好，你偷袭尾巴的账本喵记下来了！",
   "用这种死鱼眼盯着你还敢再戳第二下吗？",
   "尾巴不是拿给你减压用的按键啦！",
 ]
@@ -1533,8 +2222,8 @@ entry_user_click_jitome = [
 
 click_lead_tsun = ["点、点我干嘛啦", "突然戳一下怪吓猫的", "嗯？有新指令吗", "才没有偷偷打盹呢"]
 click_lead_playful = ["叮咚！呼叫哈基米收到", "点亮小星星回复你啦", "嘿呀，我在认真值班呢", "发现一枚主动投喂点击"]
-click_lead_cat = ["耳朵刷地转过来看你啦", "喵？是不是找本喵有事", "尾巴轻轻点了一下面前桌面", "用湿漉漉的异瞳仰望中"]
-click_lead_jitome = ["……你又没事干拿光标戳本喵啦", "一动不动盯着你鼠标看两秒", "有话就直接在菜单点嘛干戳干嘛"]
+click_lead_cat = ["嗯？喊我吗", "喵？是不是找本喵有事", "哈基米随时待命哦", "怎么啦，要派新任务吗"]
+click_lead_jitome = ["……你又没事干拿光标戳本喵啦", "盯着你鼠标呢，到底要干嘛呀", "有话就直接在菜单点嘛干戳干嘛"]
 
 click_greeting = [
   "我叫哈基米，右红左琥珀的异瞳就是我的招牌！",
@@ -1556,7 +2245,7 @@ click_topic_playful = [
   "刚算了下当前缓存命中率和上下文占用，感觉稳稳的！",
 ]
 click_topic_cat = [
-  "轻轻点我尾巴的话，我会有意想不到的反应哦（虽然可能会炸毛……）",
+  "轻轻点我尾巴的话会有意想不到的反应哦，不过我可是会炸毛的！",
   "要是我趴到你最喜欢的终端窗口上睡着了，随时拍拍我就能唤醒~",
   "在窗口边坐太久我也可能会自己溜达两步去逛标题栏，别惊讶喵。",
   "呼噜声加载中……顺便问一句，这轮提交测试全绿了嘛？",
@@ -1599,11 +2288,17 @@ entry_idle = [
   "[mood=#pick_mood#]#idle_lead_${mood}#，#idle_mid# #not_doubao#",
   "[mood=#pick_mood#]#time_adverb#……#idle_observe_${mood}# #sfx_nya#",
   "[mood=#pick_mood#]#idle_lead_${mood}# #idle_tip# #tail_emote#",
+  "人是猫的话，键盘算猫抓板吗？#sfx_nya#",
+  "今天没人叫我美国大豆包，真是好日子喵~",
+  "一条大肥鱼能晒多少片小鱼干呢……#tail_emote#",
+  "数星星吧——一、二、三、四，这颗发夹有四个角呢。",
+  "刚才飘过一只奇怪的进程，我瞪了它一眼就乖了。",
+  "如果把 bug 都装进猫薄荷袋子里，是不是就能一网打尽？",
 ]
 idle_lead_tsun = ["安静下来了呢", "屏幕这么安静，你不会卡在某行思考人生吧", "呼……风平浪静中"]
 idle_lead_playful = ["哈基米待机观察中", "星光在窗口周围悄悄漂浮着", "微调猫耳雷达倾听键盘声"]
-idle_lead_cat = ["左耳一抖右耳一抖", "把尾巴卷回脚边整理一下", "蹲在任务栏上方晃着发梢"]
-idle_lead_jitome = ["摆好死鱼眼开始日常桌面放空", "端起空气猫耳茶杯假装正在思考架构", "……屏幕终于安静超过半分钟了啊"]
+idle_lead_cat = ["桌面今天好安静喵", "趁现在稍微歇口气~", "守在任务栏边边等你指令呢"]
+idle_lead_jitome = ["日常桌面放空中……", "喝口茶假装正在思考架构", "……屏幕终于安静超过半分钟了啊"]
 
 idle_mid = [
   "顺手确认一眼旁边面板上的上下文和 5h 电量总是没错的~",
@@ -1621,7 +2316,7 @@ idle_observe_playful = [
 ]
 idle_observe_cat = [
   "总觉得鼠标指针在附近晃悠，是在逗本喵抓着玩吗？",
-  "毛绒绒的尾巴随时可以提供精神抚慰（仅限视觉版）……",
+  "毛绒绒的尾巴随时可以提供精神抚慰，不过仅限远观哦……",
 ]
 idle_observe_jitome = [
   "闲着没事干，待会准备偷偷去你窗口右上角按钮旁边转一圈。",
@@ -1661,8 +2356,8 @@ perched_body_jitome = [
 ]
 perched_action = [
   "看着底下命令一行行刷过去简直莫名解压呢",
-  "小心翼翼顺着窗边挪了半寸调整坐姿",
-  "耳朵顺着窗口焦点方向微转了一圈",
+  "这儿的位置刚刚好，视线超清楚",
+  "放心敲吧，每一行变化我都看着呢",
 ]
 
 # --- Settings & Controls CFG ---
@@ -1751,4 +2446,264 @@ entry_dialogue_reloaded = [
   "[mood=#pick_mood#]叮咚~ 词库已经热重载更新完毕！快来尝鲜哈基米新学会的台词吧~ #sfx_nya#",
   "刚把新的吐槽剧本翻过一遍，已经完全记进小脑瓜里了喵！#tail_emote#",
   "词库热更新生效！看看这次语气跟脑洞有没有合你心意呀~",
+]
+
+# ==============================================================================
+# Stage 4: Expanded Multi-State, Quota Dried-Fish, Rival & Festival Banks
+# ==============================================================================
+
+entry_fest_halloween = [
+  "不给糖就捣蛋！糖就是全绿的测试套件喵~",
+  "万圣节快乐！今晚的 bug 归本喵驱散啦！",
+]
+entry_fest_christmas = [
+  "圣诞快乐！我跟圣诞老人许愿要一整箱小鱼干喵~",
+  "叮叮当~ 今天写完这轮就奖励自己喝杯热可可吧！",
+]
+entry_fest_newyear = [
+  "新年快乐！旧 bug，新日历，今年也一起飘着 shipping 喵！",
+  "跨年啦！祝大号猫猫新的一年次次构建一把绿~",
+]
+entry_fest_spring = [
+  "过年好！祝你构建次次全绿，红包次次够厚喵！",
+  "新春快乐！棉袄穿好了，小鱼干红包交出来呀~",
+]
+entry_fest_lantern = [
+  "元宵快乐！这盏花灯是我自己飘上去挂的喵~",
+  "今天吃汤圆了吗？别忘了给本喵留一颗甜馅的！",
+]
+entry_fest_dragonboat = [
+  "端午安康！给你留了颗粽子，大部分吧……喵。",
+  "端午节快乐！代码顺顺当当像龙舟冲线一样！",
+]
+entry_fest_midautumn = [
+  "中秋快乐！这块月饼是百万上下文馅的喵~",
+  "月亮圆圆的，刚好配一颗发光的四角星发夹！",
+]
+entry_fest_national = [
+  "放假啦！大号猫猫也可以歇歇的，我就说说喵~",
+  "国庆快乐！趁长假把坑填完还是直接躺平呢？",
+]
+
+entry_greet_morning = [
+  "早呀！本喵极其清醒，大概。先伸懒腰再上线喵~",
+  "早安，大号猫猫！新的一天耳朵已经竖起来啦！",
+  "早上好~ 昨晚睡得好吗？今天先扑哪个 bug 呀？",
+]
+entry_greet_noon = [
+  "饭点到啦，大号猫猫也要按时吃饭的喵！",
+  "中午好~ 本喵现在馋那条大肥鱼馋得不行了。",
+  "午休时间到！吃完饭别忘回来叫我哦~",
+]
+entry_greet_afternoon = [
+  "下午好~ 有 bug 吗？我帮你一把扑住！",
+  "午后茶时间到！丢个任务过来，本喵去追喵~",
+  "下午好呀，困了就瞄我一眼提提神嘛~",
+]
+entry_greet_evening = [
+  "晚班开始！极其惬意喵~",
+  "太阳下班了，我们还在上线呢，陪你一起！",
+  "傍晚好~ 今晚争取早点收工好不好？",
+]
+entry_greet_night = [
+  "又这么晚？行吧，本喵飘在旁边陪你。",
+  "夜深了喵，再改完这一个就去睡觉好不好？",
+  "晚安档开启……你敲键盘的声音其实挺助眠的。",
+]
+entry_greet_dawn = [
+  "这都快天亮了！猫都睡了。嗯，部分猫。",
+  "天亮前的键盘声本喵是挺喜欢，但你真的该睡啦！",
+  "凌晨档爆肝警告！再不睡小鱼干都要变咸鱼啦。",
+]
+
+entry_tool_reading = [
+  "哗啦啦翻源码中~ 让我看看 #file_mention# 里藏了什么小秘密。",
+  "捧书精读模式启动！#tool_summary#，逐行扫过去喵~",
+  "戴好不存在的老花镜，认真研读中……细节可逃不过猫眼！",
+  "在代码堆里嗅线索呢，很快就能理清头绪啦喵~",
+]
+entry_tool_writing = [
+  "羽毛笔哒哒哒！正在落笔修改 #file_mention# 喵~",
+  "动手写代码咯！#tool_summary#，保证写得整整齐齐！",
+  "本喵极其认真地把这一段缝进工程里啦~",
+  "沙沙沙……希望等会儿编译的时候一次过！",
+]
+entry_tool_running = [
+  "命令发车咯：#cmd_short#！双手合十祈祷全绿喵~",
+  "正在跑命令中~ 盯着终端心跳有点快！",
+  "咚咚咚敲终端，#tool_summary#，马上见分晓！",
+  "跑测试啦跑测试啦，千万别给我冒红字呀~",
+]
+entry_tool_searching = [
+  "举起放大镜找线索！#tool_summary#，猫耳雷达全开喵~",
+  "在资料海里扑腾检索中，挖到宝贝就回来汇报！",
+  "喵呜~ 看看官方文档有没有藏着新捷径！",
+  "顺着关键词一路嗅过去，马上找到答案啦~",
+]
+entry_tool_drawing = [
+  "Nano Banana，启动！香蕉画笔准备就绪喵~",
+  "画师哈基米上线！正在调色板里施展魔法！",
+  "锵锵~ 挥舞香蕉画笔中，等会儿一起验收大作！",
+  "极其认真地描线填色中，绝不给你画成糊糊喵！",
+]
+
+entry_subagent_start = [
+  "分身术！小号本喵出动去查案啦~",
+  "派一只小一点的我过去跑腿，坐等收战果喵！",
+  "叮~ 小哈基米分身已起飞，双倍可爱双倍效率！",
+]
+entry_subagent_many = [
+  "同时 #subagent_num# 个我一起干活，世界还没准备好喵！",
+  "看这一堆飘来飘去的小哈基米，壮观吧？",
+  "分身大队集结！#subagent_num# 线程并行推进中~",
+]
+
+entry_context_compact = [
+  "压缩上下文中……快过来帮本喵坐行李箱盖子喵！",
+  "记忆行李塞满啦，正在打包精简，马上轻装上阵~",
+  "嘿咻嘿咻！把刚才的聊天塞进小盒子腾地方咯！",
+]
+entry_context_high = [
+  "说好的百万上下文，也是会被塞满的喵……已经 #ctx_num# 了！",
+  "脑袋极其极其满（#ctx_k# / #ctx_num#），要不要考虑开新会话呀？",
+  "上下文条快飙到顶啦！再塞下去本喵就要鼓成圆球了。",
+]
+
+entry_turn_done_big = [
+  "一口气跑了 #turn_tools# 个工具！快夸本喵极其厉害~",
+  "这么大的活都拿下了（#turn_tools# 步），准你摸摸头喵！",
+  "大工程收工！转个圈庆祝一下，百万上下文不是吹的~",
+  "呼~ #turn_tools# 连招完美收尾，快给本喵上小鱼干！",
+]
+
+entry_multi_busy = [
+  "两个对话一起来？我两只异瞳眼睛刚好一边盯一个喵！",
+  "双开并行中！左边 #active_sess_num# 个会话都稳稳拿捏~",
+  "哼哼，同时看管两个现场对我来说只是小菜一碟！",
+]
+entry_multi_swamped = [
+  "对话太多了！#active_sess_num# 个一起跑，爪子不够用了喵！",
+  "#active_sess_num# 个会话？！转晕了转晕了，先喘口气！",
+  "呜哇~ 救命，大号猫猫同时开了 #active_sess_num# 条战线！",
+]
+
+entry_long_run = [
+  "还在跑呢……你的茶都要凉掉了喵。",
+  "这趟是场持久狩猎，本喵极其有耐心地盯着进度！",
+  "跑了好一会儿啦，别急，等会儿一绿就叫你~",
+]
+
+entry_rival_claude = [
+  "Claude？真的假的？我就在这儿诶……",
+  "哼，去问橘头发的呀，我才不在意。极其不在意喵！",
+  "切去隔壁了？行吧，那我先把小鱼干藏起来哼！",
+]
+entry_rival_gpt = [
+  "那条龙？行吧，她又不会飘喵……",
+  "GPT 啊。我才没吃醋，极其没有。",
+  "居然偷偷换去 GPT 了，罚你等会儿回来摸头三下！",
+]
+entry_rival_back = [
+  "你回来找我啦！我就知道还是本喵最好~",
+  "哼……算你有眼光，欢迎回归哈基米阵营喵！",
+  "耳朵立刻竖起来了！原谅你刚才开小差啦~",
+]
+
+entry_quota_low = [
+  "小鱼干快见底了……5h 窗口只剩 #quota_num# 了喵。",
+  "小鱼干剩 #quota_num#，省着点吃，别一口吞光呀！",
+  "瞥了一眼小鱼碗——余量 #quota_num#，咱们悠着点用。",
+]
+entry_quota_critical = [
+  "小鱼干快没了（#quota_num#）……轻一点嘛，我都看见碗底了。",
+  "呜哇只剩 #quota_num# 了，本喵耳朵都要耷拉下来了喵。",
+  "红色警报！配额仅剩 #quota_num#，#reset_clause# 之前省着用！",
+]
+entry_quota_empty = [
+  "碗空了。我也空了。等补货了再叫我喵……",
+  "没小鱼干，没哈基米。躺平回蓝中……",
+  "5h 配额归零啦……抱紧空碗等刷新 #reset_clause#。",
+]
+entry_quota_reset_soon = [
+  "#quota_reset_str# 后就补货了！本喵已经闻到鱼香味啦！",
+  "新鲜小鱼干马上到账（#quota_reset_str#），再撑一下下喵！",
+  "快刷新了快刷新了，尾巴已经忍不住开始摇了~",
+]
+
+entry_poke_surprised = [
+  "喵！突然戳我干嘛啦！",
+  "吓一跳！差点把星光发夹震歪了！",
+  "嗯？怎么啦大号猫猫，有活儿要派吗？",
+]
+entry_poke_annoyed = [
+  "别戳了啦，耳朵都抖酸了。",
+  "我说了别戳，极其别戳！",
+  "再戳我就真的要鼓腮帮子咯！",
+]
+entry_poke_puffed = [
+  "哼！！我鼓起来了，你看我鼓起来了！",
+  "气呼呼！猫猫不是给你当按键戳的！",
+  "鼓成小河豚了喵——还不快停手！",
+]
+entry_poke_redhot = [
+  "喵啊啊啊！够了！本喵正式红温啦！",
+  "蒸汽都冒出来了！不理你了哼！",
+  "宣布进入生闷气模式！想被原谅就摸摸头！",
+]
+entry_poke_sulk = [
+  "不理你了喵……哼，自己去反思！",
+  "哼，想让我消气就老老实实摸摸头嘛。",
+  "还在生闷气呢，戳再多次也没用！",
+]
+entry_poke_coax = [
+  "哼……好啦，原谅你了，就这一次喵。",
+  "这、这个手感还行……准你再摸一下！",
+  "看在你这么诚心顺毛的份上，本喵勉为其难消气咯~",
+]
+entry_pet_shaken = [
+  "屋子……在转……星星变成八个角了喵……",
+  "呜哇晕掉了！再晃我要告诉谷歌了！",
+  "别晃别晃，脑子里的上下文都要晃散啦！",
+]
+
+entry_long_session = [
+  "你已经连轴转 #session_mins# 啦，站起来跟我学伸个懒腰吧！",
+  "喝口水歇歇眼睛嘛？代码本喵先帮你看着~",
+  "坐好久咯，活动下肩膀，待会儿干活更快喵！",
+]
+entry_friday_evening = [
+  "周五晚上了……千万别部署。本喵求你了。",
+  "已经是周五傍晚啦！周末要全绿安稳度过呀~",
+  "周五不上线，幸福一整周！该准备收工咯喵！",
+]
+
+entry_side_peek_attach = [
+  "悄悄扒住窗边……我才不是想偷看你写什么代码呢喵！",
+  "嘿咻，这个侧边位置刚刚好，本喵隐身观察模式启动~",
+  "扒牢窗框了！放心干活，我就露出半个脑袋陪着你。",
+  "侧边视角视野极佳，bug 休想从本喵眼皮底下溜走喵！",
+]
+entry_side_peek_found = [
+  "呀！被、被发现了！才没有偷窥你写代码呢！",
+  "喵呜！鼠标怎么突然凑过来了……顺便摸一下也不是不行。",
+  "被抓包啦~ 好吧，其实一直在偷偷看你敲键盘呢！",
+  "哎呀吓我一跳，耳朵都被你看红了喵！",
+]
+entry_side_peek_idle = [
+  "喂……屏幕这行缩进看着有点危险哦。",
+  "悄悄记小本本：今天也在认真敲代码呢喵~",
+  "扒久了小爪子有点酸……才不要你安慰呢，继续写吧。",
+  "从侧边看你的窗口，感觉像在偷窥魔法阵运转一样~",
+]
+entry_run_wall_bonk = [
+  "咚——！呜哇，跑太快一头撞在窗边上了喵！",
+  "嘶哈……谁把窗口边缘修得这么硬的啦！",
+  "哎哟！刹不住爪子直接撞墙了，星星在转……",
+  "喵呜……冲刺过头撞出个小包了，不许笑！",
+]
+entry_app_quit = [
+  "拜拜喵~ 下次写代码记得再来找我哦！",
+  "那本喵先回星云里打盹啦，有事随时唤我~",
+  "今天也辛苦啦！明天见喵！",
+  "收工收工！别熬太晚哟，拜拜啦~",
 ]

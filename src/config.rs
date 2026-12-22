@@ -1,13 +1,50 @@
 use crate::i18n::{Lang, LangSetting};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HudDisplayMode {
+    #[default]
+    Always,
+    Hover,
+    Hidden,
+}
+
+impl HudDisplayMode {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Always => Self::Hover,
+            Self::Hover => Self::Hidden,
+            Self::Hidden => Self::Always,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OutfitSetting {
+    #[default]
+    Auto,
+    Default,
+    Winter,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
     pub language: LangSetting,
+    /// Legacy global outfit field kept only for backwards-compatible deserialization.
+    #[serde(default, skip_serializing)]
+    pub outfit: Option<OutfitSetting>,
+    /// Per-pack outfit preference (only used by packs declaring outfit variants).
+    #[serde(default)]
+    pub pack_outfits: HashMap<String, OutfitSetting>,
     pub show_rings: bool,
+    #[serde(default)]
+    pub hud_mode: Option<HudDisplayMode>,
     pub always_on_top: bool,
     pub enable_window_perch: bool,
     pub follow_active_window: bool,
@@ -25,7 +62,10 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             language: LangSetting::Auto,
+            outfit: None,
+            pack_outfits: HashMap::new(),
             show_rings: true,
+            hud_mode: Some(HudDisplayMode::Always),
             always_on_top: true,
             enable_window_perch: true,
             follow_active_window: false,
@@ -127,6 +167,32 @@ impl AppConfig {
             .find(|p| p.manifest.id == "gemini-chibi")
             .or_else(|| discovered.first())
             .map(|p| p.dir.clone())
+    }
+
+    pub fn outfit_for_pack(&self, pack_id: &str) -> OutfitSetting {
+        self.pack_outfits
+            .get(pack_id)
+            .copied()
+            .or(self.outfit)
+            .unwrap_or(OutfitSetting::Auto)
+    }
+
+    pub fn set_outfit_for_pack(&mut self, pack_id: &str, outfit: OutfitSetting) {
+        self.pack_outfits.insert(pack_id.to_string(), outfit);
+        self.outfit = None;
+    }
+
+    pub fn resolved_hud_mode(&self) -> HudDisplayMode {
+        self.hud_mode.unwrap_or(if self.show_rings {
+            HudDisplayMode::Always
+        } else {
+            HudDisplayMode::Hidden
+        })
+    }
+
+    pub fn set_hud_mode(&mut self, mode: HudDisplayMode) {
+        self.hud_mode = Some(mode);
+        self.show_rings = mode != HudDisplayMode::Hidden;
     }
 
     pub fn resolved_lang(&self) -> Lang {
@@ -232,5 +298,50 @@ mod tests {
         assert!(prod.exists(), "fallback pack path should exist: {}", prod.display());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn per_pack_outfit_settings_and_legacy_fallback() {
+        let mut cfg = AppConfig::default();
+        assert_eq!(cfg.outfit_for_pack("winter-sample-pack"), OutfitSetting::Auto);
+        assert_eq!(cfg.outfit_for_pack("gemini-chibi"), OutfitSetting::Auto);
+
+        let legacy: AppConfig = toml::from_str(r#"outfit = "winter""#).unwrap();
+        assert_eq!(legacy.outfit_for_pack("winter-sample-pack"), OutfitSetting::Winter);
+
+        cfg.set_outfit_for_pack("winter-sample-pack", OutfitSetting::Winter);
+        assert_eq!(cfg.outfit_for_pack("winter-sample-pack"), OutfitSetting::Winter);
+        assert_eq!(cfg.outfit_for_pack("gemini-chibi"), OutfitSetting::Auto);
+        assert!(cfg.outfit.is_none());
+
+        let saved = toml::to_string_pretty(&cfg).unwrap();
+        assert!(!saved.contains("\noutfit ="));
+        let reloaded: AppConfig = toml::from_str(&saved).unwrap();
+        assert_eq!(reloaded.outfit_for_pack("winter-sample-pack"), OutfitSetting::Winter);
+        assert_eq!(reloaded.outfit_for_pack("gemini-chibi"), OutfitSetting::Auto);
+    }
+
+    #[test]
+    fn hud_mode_legacy_fallback_and_roundtrip() {
+        let legacy_off: AppConfig = toml::from_str("show_rings = false").unwrap();
+        assert_eq!(legacy_off.resolved_hud_mode(), HudDisplayMode::Hidden);
+
+        let legacy_on: AppConfig = toml::from_str("show_rings = true").unwrap();
+        assert_eq!(legacy_on.resolved_hud_mode(), HudDisplayMode::Always);
+
+        let explicit_hover: AppConfig = toml::from_str(r#"hud_mode = "hover""#).unwrap();
+        assert_eq!(explicit_hover.resolved_hud_mode(), HudDisplayMode::Hover);
+
+        assert_eq!(HudDisplayMode::Always.next(), HudDisplayMode::Hover);
+        assert_eq!(HudDisplayMode::Hover.next(), HudDisplayMode::Hidden);
+        assert_eq!(HudDisplayMode::Hidden.next(), HudDisplayMode::Always);
+
+        let mut cfg = AppConfig::default();
+        cfg.set_hud_mode(HudDisplayMode::Hover);
+        assert_eq!(cfg.resolved_hud_mode(), HudDisplayMode::Hover);
+        assert!(cfg.show_rings);
+        let saved = toml::to_string_pretty(&cfg).unwrap();
+        let reloaded: AppConfig = toml::from_str(&saved).unwrap();
+        assert_eq!(reloaded.resolved_hud_mode(), HudDisplayMode::Hover);
     }
 }

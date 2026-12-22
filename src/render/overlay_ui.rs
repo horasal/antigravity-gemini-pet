@@ -1,8 +1,9 @@
+use crate::config::HudDisplayMode;
 use crate::i18n::{
     self, Lang,
 };
 use crate::pack_source::PackSource;
-use crate::puppet::{PET_ANCHOR_X, PET_SEAT_Y, WINDOW_W};
+use crate::puppet::{PET_ANCHOR_X, PET_SEAT_Y, WINDOW_H, WINDOW_W};
 use crate::rig_schema::{UiAssetsConfig, UiThemeConfig};
 use crate::telemetry::quota::QuotaStatus;
 use crate::telemetry::transcript::{TranscriptMetrics, truncate_display_width};
@@ -160,6 +161,8 @@ pub enum QuickAction {
     FocusAgy,
     ToggleRings,
     ToggleSleep,
+    SaySomething,
+    QuitApp,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -225,56 +228,126 @@ pub fn compute_ui_layout(
     has_quota: bool,
     preferred_hud_side: Option<UiSide>,
     hud_offset: [f32; 2],
+    side_peek_outside: Option<UiSide>,
 ) -> UiLayoutRects {
     let sf = scale_factor.max(0.5);
     let win_left_px = pet_screen_x as f32 - PET_ANCHOR_X * sf;
     let local_mon_left = ((mon_left as f32 - win_left_px) / sf + 6.0).max(4.0);
     let local_mon_right = ((mon_right as f32 - win_left_px) / sf - 6.0).min(WINDOW_W as f32 - 4.0);
 
-    // Flip bubble & 2x2 palette to the LEFT when pet approaches monitor right edge
+    // Flip bubble & 2x3 palette to the LEFT when pet approaches monitor right edge
     let space_right = (mon_right - pet_screen_x) as f32 / sf;
     let space_left = (pet_screen_x - mon_left) as f32 / sf;
-    let side = if space_right < 252.0 && space_left >= 236.0 {
+    let side = if let Some(out_side) = side_peek_outside {
+        match out_side {
+            UiSide::Right if space_right < 168.0 && space_left >= 220.0 => UiSide::Left,
+            UiSide::Left if space_left < 168.0 && space_right >= 220.0 => UiSide::Right,
+            _ => out_side,
+        }
+    } else if space_right < 252.0 && space_left >= 236.0 {
         UiSide::Left
     } else {
         UiSide::Right
     };
 
     let menu_w = 164.0;
-    let menu_h = 124.0;
-    let raw_menu_x = match side {
-        UiSide::Right => PET_ANCHOR_X + 74.0,
-        UiSide::Left => PET_ANCHOR_X - 74.0 - menu_w,
+    let menu_h = 172.0;
+    let menu_x = if side_peek_outside == Some(side) {
+        match side {
+            UiSide::Right => {
+                let min_out = PET_ANCHOR_X + 8.0;
+                if local_mon_right - min_out >= menu_w {
+                    (PET_ANCHOR_X + 108.0).clamp(min_out, (local_mon_right - menu_w).max(min_out))
+                } else {
+                    (PET_ANCHOR_X + 108.0)
+                        .clamp(local_mon_left, (local_mon_right - menu_w).max(local_mon_left))
+                }
+            }
+            UiSide::Left => {
+                let max_out_right = PET_ANCHOR_X - 8.0;
+                if max_out_right - local_mon_left >= menu_w {
+                    (PET_ANCHOR_X - 108.0 - menu_w)
+                        .clamp(local_mon_left, (max_out_right - menu_w).max(local_mon_left))
+                } else {
+                    (PET_ANCHOR_X - 108.0 - menu_w)
+                        .clamp(local_mon_left, (local_mon_right - menu_w).max(local_mon_left))
+                }
+            }
+        }
+    } else {
+        let raw_menu_x = match side {
+            UiSide::Right => PET_ANCHOR_X + 74.0,
+            UiSide::Left => PET_ANCHOR_X - 74.0 - menu_w,
+        };
+        raw_menu_x.clamp(local_mon_left, (local_mon_right - menu_w).max(local_mon_left))
     };
-    let menu_x = raw_menu_x.clamp(local_mon_left, (local_mon_right - menu_w).max(local_mon_left));
     let menu_rect = RectF {
         x: menu_x,
-        y: 178.0,
+        y: 148.0,
         w: menu_w,
         h: menu_h,
     };
 
-    // Place HUD on preferred side (e.g. when pushing HUD) or opposite bubble/menu side
-    let wanted_side = preferred_hud_side.unwrap_or(match side {
-        UiSide::Right => UiSide::Left,
-        UiSide::Left => UiSide::Right,
-    });
-    let alt_side = match wanted_side {
-        UiSide::Right => UiSide::Left,
-        UiSide::Left => UiSide::Right,
-    };
-    let candidate_x = |s: UiSide| match s {
-        UiSide::Left => PET_ANCHOR_X - 72.0 - hud_w,
-        UiSide::Right => PET_ANCHOR_X + 72.0,
-    };
-    let primary_x = candidate_x(wanted_side) + hud_offset[0];
-    let hud_x = if primary_x >= local_mon_left && primary_x + hud_w <= local_mon_right {
-        primary_x
+    let (hud_x, hud_y) = if let Some(out_side) = side_peek_outside {
+        let eye_y = ((PET_SEAT_Y - hud_h - 10.0) + hud_offset[1])
+            .clamp(124.0, (WINDOW_H as f32 - hud_h - 6.0).max(8.0));
+        let tucked_y = (WINDOW_H as f32 - hud_h - 6.0).max(8.0);
+        match out_side {
+            UiSide::Right => {
+                let min_out = PET_ANCHOR_X + 8.0;
+                if local_mon_right - min_out >= hud_w {
+                    let hx = (PET_ANCHOR_X + 108.0 + hud_offset[0])
+                        .clamp(min_out, (local_mon_right - hud_w).max(min_out));
+                    let hy = if hx >= PET_ANCHOR_X + 90.0 {
+                        eye_y
+                    } else {
+                        tucked_y
+                    };
+                    (hx, hy)
+                } else {
+                    ((local_mon_right - hud_w).max(local_mon_left), tucked_y)
+                }
+            }
+            UiSide::Left => {
+                let max_out_right = PET_ANCHOR_X - 8.0;
+                if max_out_right - local_mon_left >= hud_w {
+                    let hx = (PET_ANCHOR_X - 108.0 - hud_w + hud_offset[0])
+                        .clamp(local_mon_left, (max_out_right - hud_w).max(local_mon_left));
+                    let hy = if hx + hud_w <= PET_ANCHOR_X - 90.0 {
+                        eye_y
+                    } else {
+                        tucked_y
+                    };
+                    (hx, hy)
+                } else {
+                    (local_mon_left, tucked_y)
+                }
+            }
+        }
     } else {
-        (candidate_x(alt_side) + hud_offset[0])
-            .clamp(local_mon_left, (local_mon_right - hud_w).max(local_mon_left))
+        // Place HUD on preferred side (e.g. when pushing HUD) or opposite bubble/menu side
+        let wanted_side = preferred_hud_side.unwrap_or(match side {
+            UiSide::Right => UiSide::Left,
+            UiSide::Left => UiSide::Right,
+        });
+        let alt_side = match wanted_side {
+            UiSide::Right => UiSide::Left,
+            UiSide::Left => UiSide::Right,
+        };
+        let candidate_x = |s: UiSide| match s {
+            UiSide::Left => PET_ANCHOR_X - 72.0 - hud_w,
+            UiSide::Right => PET_ANCHOR_X + 72.0,
+        };
+        let primary_x = candidate_x(wanted_side) + hud_offset[0];
+        let hx = if primary_x >= local_mon_left && primary_x + hud_w <= local_mon_right {
+            primary_x
+        } else {
+            (candidate_x(alt_side) + hud_offset[0])
+                .clamp(local_mon_left, (local_mon_right - hud_w).max(local_mon_left))
+        };
+        let hy = ((PET_SEAT_Y - hud_h - 10.0) + hud_offset[1]).max(138.0);
+        (hx, hy)
     };
-    let hud_y = ((PET_SEAT_Y - hud_h - 10.0) + hud_offset[1]).max(138.0);
     let hud_rect = RectF {
         x: hud_x,
         y: hud_y,
@@ -302,18 +375,24 @@ pub fn compute_bubble_rect(
     side: UiSide,
     bubble_w: f32,
     bubble_h: f32,
+    side_peek: bool,
 ) -> RectF {
     let sf = scale_factor.max(0.5);
     let win_left_px = pet_screen_x as f32 - PET_ANCHOR_X * sf;
     let local_mon_left = ((mon_left as f32 - win_left_px) / sf + 6.0).max(4.0);
     let local_mon_right = ((mon_right as f32 - win_left_px) / sf - 6.0).min(WINDOW_W as f32 - 4.0);
 
+    let gap_x = if side_peek { 18.0 } else { 38.0 };
     let raw_x = match side {
-        UiSide::Right => PET_ANCHOR_X + 38.0,
-        UiSide::Left => PET_ANCHOR_X - 38.0 - bubble_w,
+        UiSide::Right => PET_ANCHOR_X + gap_x,
+        UiSide::Left => PET_ANCHOR_X - gap_x - bubble_w,
     };
     let x = raw_x.clamp(local_mon_left, (local_mon_right - bubble_w).max(local_mon_left));
-    let y = (162.0 - bubble_h).max(8.0);
+    let y = if side_peek {
+        (118.0 - bubble_h).max(6.0)
+    } else {
+        (162.0 - bubble_h).max(8.0)
+    };
     RectF {
         x,
         y,
@@ -376,13 +455,13 @@ pub struct OverlayUiRasterizer {
     swash_cache: SwashCache,
     skin: LoadedUiSkin,
     lang: Lang,
-    last_bubble_key: (String, UiSide),
+    last_bubble_key: (String, usize, UiSide),
     bubble_cache: Option<CachedPixmap>,
-    last_menu_key: (Option<QuickAction>, bool, bool, bool),
+    last_menu_key: (Option<QuickAction>, bool, HudDisplayMode, bool),
     menu_cache: Option<CachedPixmap>,
     last_hud_key: String,
     hud_cache: Option<CachedPixmap>,
-    last_perch_hint_key: Option<bool>,
+    last_perch_hint_key: Option<(bool, bool)>,
     perch_hint_cache: Option<CachedPixmap>,
     version_counter: u64,
 }
@@ -408,9 +487,9 @@ impl OverlayUiRasterizer {
             swash_cache: SwashCache::new(),
             skin,
             lang,
-            last_bubble_key: (String::new(), UiSide::Right),
+            last_bubble_key: (String::new(), 0, UiSide::Right),
             bubble_cache: None,
-            last_menu_key: (None, false, true, false),
+            last_menu_key: (None, false, HudDisplayMode::Always, false),
             menu_cache: None,
             last_hud_key: String::new(),
             hud_cache: None,
@@ -450,25 +529,25 @@ impl OverlayUiRasterizer {
         } else {
             1
         };
-        let row = if py < menu_rect.y + menu_rect.h * 0.5 {
-            0
-        } else {
-            1
-        };
+        let row = (((py - menu_rect.y) / menu_rect.h.max(1.0)) * 3.0)
+            .floor()
+            .clamp(0.0, 2.0) as i32;
         match (col, row) {
             (0, 0) => Some(QuickAction::ToggleStayPut),
             (1, 0) => Some(QuickAction::FocusAgy),
             (0, 1) => Some(QuickAction::ToggleRings),
             (1, 1) => Some(QuickAction::ToggleSleep),
+            (0, 2) => Some(QuickAction::SaySomething),
+            (1, 2) => Some(QuickAction::QuitApp),
             _ => None,
         }
     }
 
-    pub fn prepare_bubble(&mut self, text: &str, side: UiSide) {
-        let key = (text.to_string(), side);
+    pub fn prepare_bubble_typed(&mut self, full_text: &str, visible_text: &str, side: UiSide) {
+        let key = (full_text.to_string(), visible_text.len(), side);
         if self.bubble_cache.is_none() || self.last_bubble_key != key {
             self.last_bubble_key = key;
-            let (pm, logical_w, logical_h) = self.rasterize_bubble(text, side);
+            let (pm, logical_w, logical_h) = self.rasterize_bubble_typed(full_text, visible_text, side);
             self.version_counter += 1;
             self.bubble_cache = Some(CachedPixmap {
                 width: pm.width(),
@@ -489,14 +568,14 @@ impl OverlayUiRasterizer {
         &mut self,
         hovered: Option<QuickAction>,
         stay_put: bool,
-        show_rings: bool,
+        hud_mode: HudDisplayMode,
         sleeping: bool,
     ) {
-        let key = (hovered, stay_put, show_rings, sleeping);
+        let key = (hovered, stay_put, hud_mode, sleeping);
         if self.menu_cache.is_none() || self.last_menu_key != key {
             self.last_menu_key = key;
             let (pm, logical_w, logical_h) =
-                self.rasterize_menu(hovered, stay_put, show_rings, sleeping);
+                self.rasterize_menu(hovered, stay_put, hud_mode, sleeping);
             self.version_counter += 1;
             self.menu_cache = Some(CachedPixmap {
                 width: pm.width(),
@@ -564,10 +643,11 @@ impl OverlayUiRasterizer {
         self.hud_cache.as_ref()
     }
 
-    pub fn prepare_perch_hint(&mut self, locked: bool) {
-        if self.perch_hint_cache.is_none() || self.last_perch_hint_key != Some(locked) {
-            self.last_perch_hint_key = Some(locked);
-            let (pm, logical_w, logical_h) = self.rasterize_perch_hint(locked);
+    pub fn prepare_perch_hint_labeled(&mut self, locked: bool, side_peek: bool) {
+        let key = (locked, side_peek);
+        if self.perch_hint_cache.is_none() || self.last_perch_hint_key != Some(key) {
+            self.last_perch_hint_key = Some(key);
+            let (pm, logical_w, logical_h) = self.rasterize_perch_hint(locked, side_peek);
             self.version_counter += 1;
             self.perch_hint_cache = Some(CachedPixmap {
                 width: pm.width(),
@@ -605,13 +685,19 @@ impl OverlayUiRasterizer {
         ((max_line_w / UI_SCALE).ceil(), h.ceil())
     }
 
-    fn rasterize_bubble(&mut self, text: &str, side: UiSide) -> (Pixmap, f32, f32) {
+    fn rasterize_bubble_typed(
+        &mut self,
+        full_text: &str,
+        visible_text: &str,
+        side: UiSide,
+    ) -> (Pixmap, f32, f32) {
         let font_size = 13.8;
         let line_h = 19.5;
         let pad_left = 20.0;
         let pad_right = 28.0;
         let pad_top = 15.0;
-        let (tw, th) = self.measure_text(text, 188.0, font_size, line_h);
+        // Measure full text so bubble dimensions never jump during typewriter reveal
+        let (tw, th) = self.measure_text(full_text, 188.0, font_size, line_h);
         let w_log = (tw + pad_left + pad_right).clamp(144.0, 248.0).ceil();
         let body_h_log = (th + pad_top + 14.0).clamp(50.0, 122.0).ceil();
         let h_log = body_h_log + 10.0;
@@ -678,7 +764,7 @@ impl OverlayUiRasterizer {
         let bubble_text_col = ResolvedUiTheme::ct(self.skin.theme.bubble_text);
         self.draw_text_box(
             &mut pm,
-            text,
+            visible_text,
             pad_left,
             pad_top,
             w_log - pad_left - pad_right,
@@ -698,11 +784,11 @@ impl OverlayUiRasterizer {
         &mut self,
         hovered: Option<QuickAction>,
         stay_put: bool,
-        show_rings: bool,
+        hud_mode: HudDisplayMode,
         sleeping: bool,
     ) -> (Pixmap, f32, f32) {
         let w_log = 164.0f32;
-        let h_log = 124.0f32;
+        let h_log = 172.0f32;
         let pw = (w_log * UI_SCALE).round() as u32;
         let ph = (h_log * UI_SCALE).round() as u32;
         let mut pm = Pixmap::new(pw, ph).unwrap();
@@ -748,9 +834,9 @@ impl OverlayUiRasterizer {
                 QuickAction::ToggleRings,
                 0,
                 1,
-                i18n::menu_toggle_hud(show_rings, self.lang),
+                i18n::menu_toggle_hud(hud_mode, self.lang),
                 self.skin.icon_hud.clone(),
-                false,
+                hud_mode != HudDisplayMode::Hidden,
             ),
             (
                 QuickAction::ToggleSleep,
@@ -760,13 +846,29 @@ impl OverlayUiRasterizer {
                 self.skin.icon_sleep.clone(),
                 false,
             ),
+            (
+                QuickAction::SaySomething,
+                0,
+                2,
+                i18n::menu_say_something(self.lang),
+                None,
+                false,
+            ),
+            (
+                QuickAction::QuitApp,
+                1,
+                2,
+                i18n::menu_quit_bye(self.lang),
+                None,
+                false,
+            ),
         ];
 
-        let pad = 14.0;
+        let pad = 12.0;
         let gap = 6.0;
         let cell_w = (w_log - pad * 2.0 - gap) * 0.5;
-        let cell_h = (h_log - pad * 2.0 - gap) * 0.5;
-        let icon_px = (21.0 * UI_SCALE).round() as u32;
+        let cell_h = (h_log - pad * 2.0 - gap * 2.0) / 3.0;
+        let icon_px = (20.0 * UI_SCALE).round() as u32;
 
         let theme = self.skin.theme;
         for (action, col, row, label, icon_img, is_active) in icons {
@@ -819,29 +921,81 @@ impl OverlayUiRasterizer {
                 blit_straight_rgba_onto_pixmap(
                     &mut pm,
                     &resized,
-                    ((x + (cell_w - 21.0) * 0.5) * UI_SCALE).round() as i32,
-                    ((y + 3.5) * UI_SCALE).round() as i32,
+                    ((x + (cell_w - 20.0) * 0.5) * UI_SCALE).round() as i32,
+                    ((y + 3.0) * UI_SCALE).round() as i32,
                 );
             } else if action == QuickAction::ToggleStayPut {
                 draw_pin_fallback_icon(
                     &mut pm,
                     (x + cell_w * 0.5) * UI_SCALE,
-                    (y + 14.0) * UI_SCALE,
+                    (y + 13.0) * UI_SCALE,
                     UI_SCALE,
                     is_active,
                     &theme,
                 );
+            } else if action == QuickAction::SaySomething {
+                let cx = (x + cell_w * 0.5) * UI_SCALE;
+                let cy = (y + 12.0) * UI_SCALE;
+                let mut bpb = PathBuilder::new();
+                push_round_rect(
+                    &mut bpb,
+                    cx - 7.5 * UI_SCALE,
+                    cy - 5.5 * UI_SCALE,
+                    15.0 * UI_SCALE,
+                    10.5 * UI_SCALE,
+                    4.2 * UI_SCALE,
+                );
+                if let Some(bp) = bpb.finish() {
+                    let mut fill = Paint::default();
+                    fill.set_color(ResolvedUiTheme::skia_alpha(theme.hud_ctx_accent, 220));
+                    fill.anti_alias = true;
+                    pm.fill_path(&bp, &fill, FillRule::Winding, Transform::identity(), None);
+                    let mut st_paint = Paint::default();
+                    st_paint.set_color(ResolvedUiTheme::skia(theme.accent_border));
+                    st_paint.anti_alias = true;
+                    let mut st = Stroke::default();
+                    st.width = 1.2 * UI_SCALE;
+                    pm.stroke_path(&bp, &st_paint, &st, Transform::identity(), None);
+                }
+                let mut tpb = PathBuilder::new();
+                tpb.move_to(cx - 3.0 * UI_SCALE, cy + 4.8 * UI_SCALE);
+                tpb.line_to(cx - 4.8 * UI_SCALE, cy + 8.0 * UI_SCALE);
+                tpb.line_to(cx + 0.6 * UI_SCALE, cy + 4.8 * UI_SCALE);
+                if let Some(tp) = tpb.finish() {
+                    let mut fill = Paint::default();
+                    fill.set_color(ResolvedUiTheme::skia_alpha(theme.hud_ctx_accent, 220));
+                    fill.anti_alias = true;
+                    pm.fill_path(&tp, &fill, FillRule::Winding, Transform::identity(), None);
+                }
+            } else if action == QuickAction::QuitApp {
+                let cx = (x + cell_w * 0.5) * UI_SCALE;
+                let cy = (y + 13.0) * UI_SCALE;
+                let r = 6.5 * UI_SCALE;
+                let mut xpb = PathBuilder::new();
+                xpb.move_to(cx - r, cy - r);
+                xpb.line_to(cx + r, cy + r);
+                xpb.move_to(cx + r, cy - r);
+                xpb.line_to(cx - r, cy + r);
+                if let Some(xp) = xpb.finish() {
+                    let mut p = Paint::default();
+                    p.set_color(Color::from_rgba8(244, 152, 178, 240));
+                    p.anti_alias = true;
+                    let mut st = Stroke::default();
+                    st.width = 2.0 * UI_SCALE;
+                    st.line_cap = tiny_skia::LineCap::Round;
+                    pm.stroke_path(&xp, &p, &st, Transform::identity(), None);
+                }
             }
 
             self.draw_text_box(
                 &mut pm,
                 label,
                 x + 2.0,
-                y + 25.0,
+                y + 24.0,
                 cell_w - 4.0,
                 17.0,
-                11.5,
-                14.0,
+                11.2,
+                13.5,
                 ResolvedUiTheme::ct(theme.menu_text),
                 true,
                 true,
@@ -1057,9 +1211,13 @@ impl OverlayUiRasterizer {
             );
         }
 
+        let model_display = truncate_display_width(
+            model_part,
+            if right_badge.is_empty() { 18 } else { 13 },
+        );
         self.draw_text_aligned(
             &mut pm,
-            model_part,
+            &model_display,
             model_x,
             6.5,
             model_max_w,
@@ -1345,7 +1503,7 @@ impl OverlayUiRasterizer {
         (pm, w_log, h_log)
     }
 
-    fn rasterize_perch_hint(&mut self, locked: bool) -> (Pixmap, f32, f32) {
+    fn rasterize_perch_hint(&mut self, locked: bool, side_peek: bool) -> (Pixmap, f32, f32) {
         let w_log = 144.0f32;
         let h_log = 44.0f32;
         let pw = (w_log * UI_SCALE).round() as u32;
@@ -1416,11 +1574,16 @@ impl OverlayUiRasterizer {
             }
         }
 
-        let label = i18n::perch_hint_label(locked, self.lang);
-        let pill_w = match (self.lang, locked) {
-            (Lang::Zh, true) => 66.0,
-            (Lang::Zh, false) => 96.0,
-            (Lang::En, _) => 96.0,
+        let label = if side_peek {
+            i18n::side_peek_hint_label(locked, self.lang)
+        } else {
+            i18n::perch_hint_label(locked, self.lang)
+        };
+        let pill_w = match (self.lang, locked, side_peek) {
+            (Lang::Zh, true, false) => 66.0,
+            (Lang::Zh, true, true) => 86.0,
+            (Lang::Zh, false, _) => 96.0,
+            (Lang::En, _, _) => 96.0,
         };
         let pill_h = 17.0;
         let pill_x = (w_log - pill_w) * 0.5;
@@ -1536,7 +1699,12 @@ impl OverlayUiRasterizer {
 
         let mut buffer = Buffer::new(&mut self.font_system, Metrics::new(fs, lh));
         buffer.set_size(&mut self.font_system, Some(sw), Some(sh));
-        buffer.set_wrap(&mut self.font_system, Wrap::WordOrGlyph);
+        let wrap_mode = if box_h < line_height * 1.6 {
+            Wrap::None
+        } else {
+            Wrap::WordOrGlyph
+        };
+        buffer.set_wrap(&mut self.font_system, wrap_mode);
         let attrs = Attrs::new().family(Family::SansSerif);
         buffer.set_text(&mut self.font_system, text, attrs, Shaping::Advanced);
         buffer.shape_until_scroll(&mut self.font_system, false);
@@ -1989,9 +2157,10 @@ mod tests {
                 true,
                 None,
                 [0.0, 0.0],
+                None,
             );
             let win_left = pet_x as f32 - PET_ANCHOR_X;
-            let b = compute_bubble_rect(pet_x, mon_left, mon_right, sf, layout.side, 224.0, 86.0);
+            let b = compute_bubble_rect(pet_x, mon_left, mon_right, sf, layout.side, 224.0, 86.0, false);
 
             assert!(win_left + b.x >= mon_left as f32);
             assert!(win_left + b.x + b.w <= mon_right as f32);
@@ -2013,8 +2182,117 @@ mod tests {
             true,
             None,
             [0.0, 0.0],
+            None,
         );
         assert_eq!(seam.side, UiSide::Left);
+    }
+
+    #[test]
+    fn side_peek_layout_keeps_hud_outside_perched_window() {
+        // Right side peek with generous outside margin (400px): HUD stays strictly right of anchor
+        let r_gen = compute_ui_layout(
+            1520,
+            0,
+            1920,
+            1.0,
+            HUD_W,
+            147.0,
+            true,
+            true,
+            None,
+            [0.0, 0.0],
+            Some(UiSide::Right),
+        );
+        assert_eq!(r_gen.side, UiSide::Right);
+        assert!(r_gen.hud_rect.x >= PET_ANCHOR_X + 90.0);
+        assert!(r_gen.hud_rect.y < WINDOW_H as f32 - r_gen.hud_rect.h);
+        assert!(r_gen.menu_rect.x >= PET_ANCHOR_X + 8.0);
+
+        // Right side peek with medium outside margin (220px): still 100% outside window, tucked below face
+        let r_med = compute_ui_layout(
+            1700,
+            0,
+            1920,
+            1.0,
+            HUD_W,
+            147.0,
+            true,
+            true,
+            None,
+            [0.0, 0.0],
+            Some(UiSide::Right),
+        );
+        assert!(r_med.hud_rect.x >= PET_ANCHOR_X + 8.0);
+        assert!((r_med.hud_rect.y - (WINDOW_H as f32 - 147.0 - 6.0)).abs() < 1.0);
+
+        // Right side peek with tight margin (110px): hugs monitor right edge & tucked below face
+        let r_tight = compute_ui_layout(
+            1810,
+            0,
+            1920,
+            1.0,
+            HUD_W,
+            147.0,
+            true,
+            true,
+            None,
+            [0.0, 0.0],
+            Some(UiSide::Right),
+        );
+        let win_left_t = 1810.0 - PET_ANCHOR_X;
+        assert!(win_left_t + r_tight.hud_rect.x + r_tight.hud_rect.w <= 1920.0);
+        assert!((r_tight.hud_rect.y - (WINDOW_H as f32 - 147.0 - 6.0)).abs() < 1.0);
+
+        // Left side peek mirror checks (400px, 220px, 110px)
+        let l_gen = compute_ui_layout(
+            400,
+            0,
+            1920,
+            1.0,
+            HUD_W,
+            147.0,
+            true,
+            true,
+            None,
+            [0.0, 0.0],
+            Some(UiSide::Left),
+        );
+        assert_eq!(l_gen.side, UiSide::Left);
+        assert!(l_gen.hud_rect.x + l_gen.hud_rect.w <= PET_ANCHOR_X - 90.0);
+        assert!(l_gen.menu_rect.x + l_gen.menu_rect.w <= PET_ANCHOR_X - 8.0);
+
+        let l_med = compute_ui_layout(
+            220,
+            0,
+            1920,
+            1.0,
+            HUD_W,
+            147.0,
+            true,
+            true,
+            None,
+            [0.0, 0.0],
+            Some(UiSide::Left),
+        );
+        assert!(l_med.hud_rect.x + l_med.hud_rect.w <= PET_ANCHOR_X - 8.0);
+        assert!((l_med.hud_rect.y - (WINDOW_H as f32 - 147.0 - 6.0)).abs() < 1.0);
+
+        let l_tight = compute_ui_layout(
+            110,
+            0,
+            1920,
+            1.0,
+            HUD_W,
+            147.0,
+            true,
+            true,
+            None,
+            [0.0, 0.0],
+            Some(UiSide::Left),
+        );
+        let win_left_lt = 110.0 - PET_ANCHOR_X;
+        assert!(win_left_lt + l_tight.hud_rect.x >= 0.0);
+        assert!((l_tight.hud_rect.y - (WINDOW_H as f32 - 147.0 - 6.0)).abs() < 1.0);
     }
 
     #[test]
@@ -2048,7 +2326,7 @@ mod tests {
             x: 100.0,
             y: 100.0,
             w: 164.0,
-            h: 124.0,
+            h: 172.0,
         };
         assert_eq!(
             OverlayUiRasterizer::menu_hit_test(r, 120.0, 120.0),
@@ -2059,8 +2337,20 @@ mod tests {
             Some(QuickAction::FocusAgy)
         );
         assert_eq!(
-            OverlayUiRasterizer::menu_hit_test(r, 120.0, 190.0),
+            OverlayUiRasterizer::menu_hit_test(r, 120.0, 185.0),
             Some(QuickAction::ToggleRings)
+        );
+        assert_eq!(
+            OverlayUiRasterizer::menu_hit_test(r, 230.0, 185.0),
+            Some(QuickAction::ToggleSleep)
+        );
+        assert_eq!(
+            OverlayUiRasterizer::menu_hit_test(r, 120.0, 250.0),
+            Some(QuickAction::SaySomething)
+        );
+        assert_eq!(
+            OverlayUiRasterizer::menu_hit_test(r, 230.0, 250.0),
+            Some(QuickAction::QuitApp)
         );
         assert_eq!(
             OverlayUiRasterizer::menu_hit_test(r, 230.0, 190.0),
@@ -2093,7 +2383,7 @@ mod tests {
 
     #[test]
     fn reposition_hud_matches_compute_ui_layout_ring_centers() {
-        let base = compute_ui_layout(960, 0, 1920, 1.0, HUD_W, 147.0, true, true, None, [0.0, 0.0]);
+        let base = compute_ui_layout(960, 0, 1920, 1.0, HUD_W, 147.0, true, true, None, [0.0, 0.0], None);
         let mut smooth = base;
         smooth.reposition_hud(base.hud_rect.x, base.hud_rect.y, true, true);
         assert_eq!(smooth.ctx_ring_center, base.ctx_ring_center);

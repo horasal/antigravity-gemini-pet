@@ -1,5 +1,6 @@
 use crate::platform::{
-    DesktopPlatform, IdlePlaySpot, IdlePlaySpotKind, PerchTarget, ScreenRect,
+    DesktopPlatform, IdlePlaySpot, IdlePlaySpotKind, PerchTarget, ScreenRect, SideEdge,
+    SidePerchTarget,
 };
 use std::ffi::c_void;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
@@ -312,6 +313,68 @@ impl DesktopPlatform for WindowsPlatform {
         ctx.found
     }
 
+    fn find_side_perch_candidate(
+        &self,
+        pet_screen_x: i32,
+        pet_mid_y: i32,
+        self_hwnd: isize,
+    ) -> Option<SidePerchTarget> {
+        struct SearchCtx {
+            self_hwnd: isize,
+            pet_x: i32,
+            pet_y: i32,
+            found: Option<SidePerchTarget>,
+        }
+
+        unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let ctx = unsafe { &mut *(lparam.0 as *mut SearchCtx) };
+            let raw = hwnd.0 as isize;
+            if raw == ctx.self_hwnd || !is_candidate_window(hwnd) {
+                return BOOL(1);
+            }
+            if let Some(rect) = extended_bounds(hwnd) {
+                if rect.width() < 200 || rect.height() < 220 {
+                    return BOOL(1);
+                }
+                if ctx.pet_y < rect.top + 80 || ctx.pet_y > rect.bottom - 80 {
+                    return BOOL(1);
+                }
+                let mi = query_monitor_info((rect.left + rect.right) / 2, ctx.pet_y);
+                let (mon_left, mon_right) = mi
+                    .map(|m| (m.rcWork.left, m.rcWork.right))
+                    .unwrap_or((0, 1920));
+                if (ctx.pet_x - rect.left).abs() <= 56 && rect.left - mon_left >= 64 {
+                    ctx.found = Some(SidePerchTarget {
+                        hwnd_raw: raw,
+                        rect,
+                        side: SideEdge::Left,
+                    });
+                    return BOOL(0);
+                }
+                if (ctx.pet_x - rect.right).abs() <= 56 && mon_right - rect.right >= 64 {
+                    ctx.found = Some(SidePerchTarget {
+                        hwnd_raw: raw,
+                        rect,
+                        side: SideEdge::Right,
+                    });
+                    return BOOL(0);
+                }
+            }
+            BOOL(1)
+        }
+
+        let mut ctx = SearchCtx {
+            self_hwnd,
+            pet_x: pet_screen_x,
+            pet_y: pet_mid_y,
+            found: None,
+        };
+        unsafe {
+            let _ = EnumWindows(Some(enum_cb), LPARAM((&mut ctx as *mut SearchCtx) as isize));
+        }
+        ctx.found
+    }
+
     fn tracked_window_rect(&self, target_hwnd: isize) -> Option<ScreenRect> {
         if target_hwnd == 0 {
             return None;
@@ -437,6 +500,23 @@ impl DesktopPlatform for WindowsPlatform {
                                 kind: IdlePlaySpotKind::WindowTitle(raw),
                                 seat_x: (rect.left + 116).clamp(ctx.mon.left + 72, ctx.mon.right - 72),
                                 seat_y: rect.top,
+                            });
+                        }
+                    }
+                    if rect.height() >= 260 {
+                        let mid_y = (rect.top + rect.bottom) / 2;
+                        if rect.left - ctx.mon.left >= 72 {
+                            ctx.found.push(IdlePlaySpot {
+                                kind: IdlePlaySpotKind::WindowSide(raw, SideEdge::Left),
+                                seat_x: rect.left,
+                                seat_y: mid_y.clamp(rect.top + 110, (rect.bottom - 110).max(rect.top + 110)),
+                            });
+                        }
+                        if ctx.mon.right - rect.right >= 72 {
+                            ctx.found.push(IdlePlaySpot {
+                                kind: IdlePlaySpotKind::WindowSide(raw, SideEdge::Right),
+                                seat_x: rect.right,
+                                seat_y: mid_y.clamp(rect.top + 110, (rect.bottom - 110).max(rect.top + 110)),
                             });
                         }
                     }

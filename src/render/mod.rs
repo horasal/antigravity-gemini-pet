@@ -1,6 +1,7 @@
 pub mod overlay_ui;
 
 use crate::puppet::controller::{Particle, ParticleKind};
+use crate::puppet::mesh_rig::{MeshDrawCall, MeshTextureUpload};
 use crate::puppet::{DrawQuad, LoadedTexture};
 use crate::render::overlay_ui::{
     CachedPixmap, HUD_RING_R, RectF, ResolvedUiTheme, UiLayoutRects, build_particle_textures,
@@ -17,6 +18,8 @@ const UI_SLOT_MENU: usize = 2;
 const UI_SLOT_PERCH_HINT: usize = 3;
 const INITIAL_QUAD_VB_CAP: usize = 128 * 6;
 const INITIAL_RING_VB_CAP: usize = 8 * 6;
+const INITIAL_MESH_VB_CAP: usize = 8192;
+const INITIAL_MESH_IB_CAP: usize = 24576;
 const ATLAS_PADDING: u32 = 2;
 
 #[repr(C)]
@@ -80,14 +83,17 @@ struct AtlasPlan {
     atlas_w: u32,
     atlas_h: u32,
     placements: Vec<AtlasPlacement>,
+    #[allow(dead_code)]
     overflow: Vec<String>,
 }
 
 pub struct FrameOverlayState<'a> {
     pub quads: &'a [DrawQuad],
+    pub meshes: &'a [MeshDrawCall],
     pub particles: &'a [Particle],
     pub layout: UiLayoutRects,
     pub show_hud: bool,
+    pub hud_alpha: f32,
     pub has_ctx: bool,
     pub ctx_pct: f32,
     pub cache_hit_pct: f32,
@@ -105,8 +111,10 @@ pub struct WgpuRenderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
+    #[allow(dead_code)]
     max_texture_dim: u32,
     quad_pipeline: wgpu::RenderPipeline,
+    mesh_pipeline: wgpu::RenderPipeline,
     ring_pipeline: wgpu::RenderPipeline,
     globals_buffer: wgpu::Buffer,
     globals_bind_group: wgpu::BindGroup,
@@ -117,6 +125,7 @@ pub struct WgpuRenderer {
     character_uvs: HashMap<String, [f32; 4]>,
     standalone_textures: Vec<GpuTexture>,
     standalone_index: HashMap<String, usize>,
+    mesh_textures: HashMap<String, GpuTexture>,
 
     particle_atlas: GpuTexture,
     particle_uvs: [[f32; 4]; 3],
@@ -124,9 +133,16 @@ pub struct WgpuRenderer {
 
     quad_vb: wgpu::Buffer,
     quad_vb_cap: usize,
+    mesh_vb: wgpu::Buffer,
+    mesh_vb_cap: usize,
+    mesh_ib: wgpu::Buffer,
+    mesh_ib_cap: usize,
     ring_vb: wgpu::Buffer,
     ring_vb_cap: usize,
     quad_verts: Vec<QuadVertex>,
+    mesh_verts: Vec<QuadVertex>,
+    mesh_indices: Vec<u32>,
+    mesh_batches: Vec<(String, u32, u32)>,
     ring_verts: Vec<RingVertex>,
     draw_batches: Vec<DrawBatch>,
 
@@ -334,6 +350,43 @@ impl WgpuRenderer {
             cache: None,
         });
 
+        let mesh_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("mesh-pipeline"),
+            layout: Some(&quad_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_quad"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<QuadVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x2,
+                        1 => Float32x2,
+                        2 => Float32x4
+                    ],
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_mesh"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
         let ring_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ring-layout"),
             bind_group_layouts: &[Some(&globals_bgl)],
@@ -429,6 +482,18 @@ impl WgpuRenderer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let mesh_vb = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("persistent-mesh-vb"),
+            size: (INITIAL_MESH_VB_CAP * std::mem::size_of::<QuadVertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mesh_ib = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("persistent-mesh-ib"),
+            size: (INITIAL_MESH_IB_CAP * std::mem::size_of::<u32>()) as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let ring_vb = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("persistent-ring-vb"),
             size: (INITIAL_RING_VB_CAP * std::mem::size_of::<RingVertex>()) as u64,
@@ -443,6 +508,7 @@ impl WgpuRenderer {
             config,
             max_texture_dim,
             quad_pipeline,
+            mesh_pipeline,
             ring_pipeline,
             globals_buffer,
             globals_bind_group,
@@ -452,18 +518,53 @@ impl WgpuRenderer {
             character_uvs: HashMap::new(),
             standalone_textures: Vec::new(),
             standalone_index: HashMap::new(),
+            mesh_textures: HashMap::new(),
             particle_atlas,
             particle_uvs,
             ui_textures: [None, None, None, None],
             quad_vb,
             quad_vb_cap: INITIAL_QUAD_VB_CAP,
+            mesh_vb,
+            mesh_vb_cap: INITIAL_MESH_VB_CAP,
+            mesh_ib,
+            mesh_ib_cap: INITIAL_MESH_IB_CAP,
             ring_vb,
             ring_vb_cap: INITIAL_RING_VB_CAP,
             quad_verts: Vec::with_capacity(INITIAL_QUAD_VB_CAP),
+            mesh_verts: Vec::with_capacity(INITIAL_MESH_VB_CAP),
+            mesh_indices: Vec::with_capacity(INITIAL_MESH_IB_CAP),
+            mesh_batches: Vec::with_capacity(8),
             ring_verts: Vec::with_capacity(INITIAL_RING_VB_CAP),
             draw_batches: Vec::with_capacity(16),
             logical_size,
         })
+    }
+
+    pub fn sync_mesh_textures(
+        &mut self,
+        uploads: &[MeshTextureUpload],
+        evictions: &[String],
+    ) {
+        for key in evictions {
+            self.mesh_textures.remove(key);
+        }
+        for up in uploads {
+            let tex = create_gpu_texture_mipmapped(
+                &self.device,
+                &self.queue,
+                &self.tex_bind_group_layout,
+                &self.sampler,
+                &up.key,
+                up.width,
+                up.height,
+                &up.rgba_premul,
+            );
+            self.mesh_textures.insert(up.key.clone(), tex);
+        }
+    }
+
+    pub fn clear_mesh_textures(&mut self) {
+        self.mesh_textures.clear();
     }
 
     pub fn upload_character_pack(&mut self, textures: &HashMap<String, LoadedTexture>) {
@@ -472,85 +573,38 @@ impl WgpuRenderer {
         self.standalone_textures.clear();
         self.standalone_index.clear();
 
-        let items: Vec<(String, u32, u32)> = textures
-            .iter()
-            .filter(|(_, t)| !t.rgba.is_empty() && t.width > 0 && t.height > 0)
-            .map(|(id, t)| (id.clone(), t.width, t.height))
-            .collect();
-        if items.is_empty() {
+        if textures.is_empty() {
             return;
         }
 
-        let plan = pack_shelf_atlas(&items, self.max_texture_dim, ATLAS_PADDING);
-        if !plan.placements.is_empty() {
-            let mut atlas_buf = vec![0u8; (plan.atlas_w * plan.atlas_h * 4) as usize];
-            let aw = plan.atlas_w as f32;
-            let ah = plan.atlas_h as f32;
-            for pl in &plan.placements {
-                if let Some(tex) = textures.get(&pl.id) {
-                    blit_to_premul_atlas(
-                        &mut atlas_buf,
-                        plan.atlas_w,
-                        pl.x,
-                        pl.y,
-                        pl.w,
-                        pl.h,
-                        &tex.rgba,
-                        false,
-                    );
-                    self.character_uvs.insert(
-                        pl.id.clone(),
-                        [
-                            pl.x as f32 / aw,
-                            pl.y as f32 / ah,
-                            (pl.x + pl.w) as f32 / aw,
-                            (pl.y + pl.h) as f32 / ah,
-                        ],
-                    );
-                }
+        let mut uploaded = 0usize;
+        for (id, tex) in textures {
+            if tex.rgba.is_empty() || tex.width == 0 || tex.height == 0 {
+                continue;
             }
-            self.character_atlas = Some(create_gpu_texture(
+            let mut premul = Vec::with_capacity(tex.rgba.len());
+            for px in tex.rgba.chunks_exact(4) {
+                let p = premultiply_pixel([px[0], px[1], px[2], px[3]], false);
+                premul.extend_from_slice(&p);
+            }
+            let idx = self.standalone_textures.len();
+            self.standalone_textures.push(create_gpu_texture_mipmapped(
                 &self.device,
                 &self.queue,
                 &self.tex_bind_group_layout,
                 &self.sampler,
-                "character-atlas",
-                plan.atlas_w,
-                plan.atlas_h,
-                &atlas_buf,
-                1,
+                id,
+                tex.width,
+                tex.height,
+                &premul,
             ));
-        }
-
-        for id in &plan.overflow {
-            if let Some(tex) = textures.get(id) {
-                let mut premul = Vec::with_capacity(tex.rgba.len());
-                for px in tex.rgba.chunks_exact(4) {
-                    let p = premultiply_pixel([px[0], px[1], px[2], px[3]], false);
-                    premul.extend_from_slice(&p);
-                }
-                let idx = self.standalone_textures.len();
-                self.standalone_textures.push(create_gpu_texture(
-                    &self.device,
-                    &self.queue,
-                    &self.tex_bind_group_layout,
-                    &self.sampler,
-                    id,
-                    tex.width,
-                    tex.height,
-                    &premul,
-                    1,
-                ));
-                self.standalone_index.insert(id.clone(), idx);
-            }
+            self.standalone_index.insert(id.clone(), idx);
+            uploaded += 1;
         }
 
         tracing::info!(
-            "Packed {} character sprites into {}x{} atlas (overflow={})",
-            plan.placements.len(),
-            plan.atlas_w,
-            plan.atlas_h,
-            plan.overflow.len()
+            "Uploaded {} character sprites as mipmapped textures",
+            uploaded
         );
     }
 
@@ -643,11 +697,15 @@ impl WgpuRenderer {
             .create_view(&wgpu::TextureViewDescriptor::default());
 
         self.quad_verts.clear();
+        self.mesh_verts.clear();
+        self.mesh_indices.clear();
+        self.mesh_batches.clear();
         self.ring_verts.clear();
         self.draw_batches.clear();
 
         // 1. HUD background card behind rings + text
-        if state.show_hud && state.hud.is_some() && self.ui_textures[UI_SLOT_HUD].is_some() {
+        let hud_a = state.hud_alpha.clamp(0.0, 1.0);
+        if state.show_hud && hud_a > 0.01 && state.hud.is_some() && self.ui_textures[UI_SLOT_HUD].is_some() {
             let hr = state.layout.hud_rect;
             let start = self.quad_verts.len() as u32;
             push_rotated_quad(
@@ -657,7 +715,7 @@ impl WgpuRenderer {
                 [0.0, 0.0],
                 0.0,
                 [0.0, 0.0, 1.0, 1.0],
-                [1.0, 1.0, 1.0, 1.0],
+                [1.0, 1.0, 1.0, hud_a],
             );
             push_batch(&mut self.draw_batches, BatchKey::Ui(UI_SLOT_HUD), start, 6);
         }
@@ -684,6 +742,31 @@ impl WgpuRenderer {
                     6,
                 );
             }
+        }
+
+        let pre_mesh_split_idx = self.draw_batches.len();
+
+        // 1c. Build deformed mesh draw calls (live behind particles, bubble, menu)
+        for mc in state.meshes {
+            if mc.vertices.is_empty() || mc.indices.is_empty() {
+                continue;
+            }
+            let has_tex = self.mesh_textures.contains_key(&mc.texture_key)
+                || self.standalone_index.contains_key(&mc.texture_key);
+            if !has_tex {
+                continue;
+            }
+            let base_vert = self.mesh_verts.len() as u32;
+            let idx_start = self.mesh_indices.len() as u32;
+            self.mesh_verts.extend(mc.vertices.iter().map(|v| QuadVertex {
+                pos: v.pos,
+                uv: v.uv,
+                color: v.color,
+            }));
+            self.mesh_indices
+                .extend(mc.indices.iter().map(|&i| base_vert + i));
+            self.mesh_batches
+                .push((mc.texture_key.clone(), idx_start, mc.indices.len() as u32));
         }
 
         // 2. Puppet quads (batched via single atlas) & particles
@@ -773,31 +856,35 @@ impl WgpuRenderer {
         }
 
         // 4. Procedural SDF rings rendered ON TOP of the HUD card
-        if state.show_hud && (state.has_ctx || state.has_quota) {
+        if state.show_hud && hud_a > 0.01 && (state.has_ctx || state.has_quota) {
             if state.has_ctx {
-                let ctx_color = if state.ctx_pct >= 0.78 {
+                let mut ctx_color = if state.ctx_pct >= 0.78 {
                     ResolvedUiTheme::f32_rgba(state.theme.ring_crit)
                 } else if state.ctx_pct >= 0.50 {
                     ResolvedUiTheme::f32_rgba(state.theme.ring_warn)
                 } else {
                     ResolvedUiTheme::f32_rgba(state.theme.ring_ctx)
                 };
+                ctx_color[3] *= hud_a;
+                let mut cache_color = ResolvedUiTheme::f32_rgba(state.theme.ring_cache);
+                cache_color[3] *= hud_a;
                 push_ring_quad(
                     &mut self.ring_verts,
                     state.layout.ctx_ring_center,
                     HUD_RING_R,
                     [state.ctx_pct, state.cache_hit_pct, 0.84, 0.12],
                     ctx_color,
-                    ResolvedUiTheme::f32_rgba(state.theme.ring_cache),
+                    cache_color,
                 );
             }
             if state.has_quota {
                 if let Some(q) = state.quota_pct {
-                    let q_col = if q <= 0.20 {
+                    let mut q_col = if q <= 0.20 {
                         ResolvedUiTheme::f32_rgba(state.theme.ring_crit)
                     } else {
                         ResolvedUiTheme::f32_rgba(state.theme.ring_quota)
                     };
+                    q_col[3] *= hud_a;
                     push_ring_quad(
                         &mut self.ring_verts,
                         state.layout.quota_ring_center,
@@ -823,6 +910,33 @@ impl WgpuRenderer {
             }
             self.queue
                 .write_buffer(&self.quad_vb, 0, bytemuck::cast_slice(&self.quad_verts));
+        }
+
+        let mesh_vbytes = (self.mesh_verts.len() * std::mem::size_of::<QuadVertex>()) as u64;
+        let mesh_ibytes = (self.mesh_indices.len() * std::mem::size_of::<u32>()) as u64;
+        if !self.mesh_verts.is_empty() && !self.mesh_indices.is_empty() {
+            if self.mesh_verts.len() > self.mesh_vb_cap {
+                self.mesh_vb_cap = self.mesh_verts.len().next_power_of_two();
+                self.mesh_vb = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("persistent-mesh-vb"),
+                    size: (self.mesh_vb_cap * std::mem::size_of::<QuadVertex>()) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            if self.mesh_indices.len() > self.mesh_ib_cap {
+                self.mesh_ib_cap = self.mesh_indices.len().next_power_of_two();
+                self.mesh_ib = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("persistent-mesh-ib"),
+                    size: (self.mesh_ib_cap * std::mem::size_of::<u32>()) as u64,
+                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            self.queue
+                .write_buffer(&self.mesh_vb, 0, bytemuck::cast_slice(&self.mesh_verts));
+            self.queue
+                .write_buffer(&self.mesh_ib, 0, bytemuck::cast_slice(&self.mesh_indices));
         }
 
         let ring_bytes = (self.ring_verts.len() * std::mem::size_of::<RingVertex>()) as u64;
@@ -900,11 +1014,52 @@ impl WgpuRenderer {
                 rpass.draw(0..(self.ring_verts.len() as u32), 0..1);
             }
 
-            if quad_bytes > 0 && hud_split_idx < self.draw_batches.len() {
+            // Draw perch landing guide right underneath the pet (for both mesh & cutout rigs)
+            if quad_bytes > 0 && pre_mesh_split_idx > hud_split_idx {
                 rpass.set_pipeline(&self.quad_pipeline);
                 rpass.set_bind_group(0, &self.globals_bind_group, &[]);
                 rpass.set_vertex_buffer(0, self.quad_vb.slice(0..quad_bytes));
-                for batch in &self.draw_batches[hud_split_idx..] {
+                for batch in &self.draw_batches[hud_split_idx..pre_mesh_split_idx] {
+                    if let Some(bg) = resolve_bg(batch.key) {
+                        rpass.set_bind_group(1, bg, &[]);
+                        rpass.draw(batch.start..(batch.start + batch.count), 0..1);
+                    }
+                }
+            }
+
+            if mesh_vbytes > 0 && mesh_ibytes > 0 && !self.mesh_batches.is_empty() {
+                rpass.set_pipeline(&self.mesh_pipeline);
+                rpass.set_bind_group(0, &self.globals_bind_group, &[]);
+                rpass.set_vertex_buffer(0, self.mesh_vb.slice(0..mesh_vbytes));
+                rpass.set_index_buffer(self.mesh_ib.slice(0..mesh_ibytes), wgpu::IndexFormat::Uint32);
+                for (tex_key, start, count) in &self.mesh_batches {
+                    let gt_opt = self.mesh_textures.get(tex_key).or_else(|| {
+                        self.standalone_index
+                            .get(tex_key)
+                            .and_then(|&idx| self.standalone_textures.get(idx))
+                    });
+                    if let Some(gt) = gt_opt {
+                        rpass.set_bind_group(1, &gt.bind_group, &[]);
+                        rpass.draw_indexed(*start..(*start + *count), 0, 0..1);
+                    }
+                }
+            }
+
+            if quad_bytes > 0 && pre_mesh_split_idx < self.draw_batches.len() {
+                rpass.set_bind_group(0, &self.globals_bind_group, &[]);
+                rpass.set_vertex_buffer(0, self.quad_vb.slice(0..quad_bytes));
+                let mut active_mesh_pipe = false;
+                rpass.set_pipeline(&self.quad_pipeline);
+                for batch in &self.draw_batches[pre_mesh_split_idx..] {
+                    let want_mesh = matches!(batch.key, BatchKey::Standalone(_));
+                    if want_mesh != active_mesh_pipe {
+                        if want_mesh {
+                            rpass.set_pipeline(&self.mesh_pipeline);
+                        } else {
+                            rpass.set_pipeline(&self.quad_pipeline);
+                        }
+                        active_mesh_pipe = want_mesh;
+                    }
                     if let Some(bg) = resolve_bg(batch.key) {
                         rpass.set_bind_group(1, bg, &[]);
                         rpass.draw(batch.start..(batch.start + batch.count), 0..1);
@@ -915,6 +1070,114 @@ impl WgpuRenderer {
 
         self.queue.submit(std::iter::once(encoder.finish()));
         self.queue.present(frame);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn create_gpu_texture_mipmapped(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    label: &str,
+    width: u32,
+    height: u32,
+    premul: &[u8],
+) -> GpuTexture {
+    let w = width.max(1);
+    let h = height.max(1);
+    let mip_levels = (w.max(h).ilog2() + 1).max(1);
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: mip_levels,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+
+    let mut cur_w = w;
+    let mut cur_h = h;
+    let mut cur_buf = premul.to_vec();
+    for level in 0..mip_levels {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: level,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &cur_buf,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * cur_w),
+                rows_per_image: Some(cur_h),
+            },
+            wgpu::Extent3d {
+                width: cur_w,
+                height: cur_h,
+                depth_or_array_layers: 1,
+            },
+        );
+        if cur_w == 1 && cur_h == 1 {
+            break;
+        }
+        let next_w = (cur_w / 2).max(1);
+        let next_h = (cur_h / 2).max(1);
+        let mut next_buf = vec![0u8; (next_w * next_h * 4) as usize];
+        for ny in 0..next_h {
+            let sy0 = (ny * 2).min(cur_h - 1);
+            let sy1 = (ny * 2 + 1).min(cur_h - 1);
+            for nx in 0..next_w {
+                let sx0 = (nx * 2).min(cur_w - 1);
+                let sx1 = (nx * 2 + 1).min(cur_w - 1);
+                let mut sum = [0u32; 4];
+                for (sx, sy) in [(sx0, sy0), (sx1, sy0), (sx0, sy1), (sx1, sy1)] {
+                    let si = ((sy * cur_w + sx) * 4) as usize;
+                    for c in 0..4 {
+                        sum[c] += cur_buf[si + c] as u32;
+                    }
+                }
+                let di = ((ny * next_w + nx) * 4) as usize;
+                for c in 0..4 {
+                    next_buf[di + c] = ((sum[c] + 2) / 4) as u8;
+                }
+            }
+        }
+        cur_w = next_w;
+        cur_h = next_h;
+        cur_buf = next_buf;
+    }
+
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some(label),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    });
+
+    GpuTexture {
+        texture,
+        bind_group,
+        width: w,
+        height: h,
+        version: 1,
     }
 }
 

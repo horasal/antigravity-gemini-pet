@@ -678,7 +678,20 @@ pub fn run_validate_pack(pack_path: &Path) -> Result<String, String> {
     }
 
     let assets = PuppetAssets::load_from_source(&src)?;
-    if assets.rig.expressions.is_empty() {
+    if let Some(mesh) = &assets.mesh_assets {
+        if !mesh.default_poses.contains_key("idle") {
+            errors.push("mesh rig.json must define 'idle' pose".to_string());
+        }
+        for core_pose in ["writing", "reading", "running", "searching", "sleeping", "happy"] {
+            if mesh.default_poses.contains_key(core_pose) {
+                if let Err(e) = mesh.load_preview_image(core_pose, false) {
+                    errors.push(format!("mesh pose '{core_pose}': {e}"));
+                }
+            } else {
+                errors.push(format!("mesh rig.json missing core pose '{core_pose}'"));
+            }
+        }
+    } else if assets.rig.expressions.is_empty() {
         errors.push("rig.toml: [expressions] must contain at least one expression".to_string());
     } else {
         if !assets.rig.expressions.contains_key("smile") {
@@ -836,6 +849,19 @@ pub fn run_validate_pack(pack_path: &Path) -> Result<String, String> {
         ));
     }
 
+    if let Some(mesh) = &assets.mesh_assets {
+        return Ok(format!(
+            "OK: pack '{}' ({}) — mesh rig ({} default poses, {} winter poses), {} ui textures, {} dialogue corpora ({} rules)",
+            manifest.id,
+            manifest.name,
+            mesh.default_poses.len(),
+            mesh.winter_poses.len(),
+            ui_checked,
+            validated_corpora,
+            dialogue_rules,
+        ));
+    }
+
     Ok(format!(
         "OK: pack '{}' ({}) — {} parts, {} sit_parts, {} expressions, {} poses, {} props, {} ui textures, {} dialogue corpora ({} rules)",
         manifest.id,
@@ -904,29 +930,51 @@ fn render_parts_into_slot(
 fn render_preview(out_dir: &Path, rig: &RigConfig, out_path: &Path) -> Result<(), String> {
     let mut canvas = draw_checkerboard(1680, 560);
 
-    render_parts_into_slot(&mut canvas, out_dir, &rig.bones, &rig.parts, 180.0, 275.0)?;
-    if let Some(sb) = &rig.sit_bones {
-        if !rig.sit_parts.is_empty() {
-            render_parts_into_slot(&mut canvas, out_dir, sb, &rig.sit_parts, 490.0, 275.0)?;
+    if let Some(mesh_cfg) = &rig.mesh_rig {
+        let src = PackSource::open(out_dir)?;
+        let mesh = crate::puppet::mesh_rig::MeshRigAssets::load(&src, mesh_cfg.clone())?;
+        let preview_slots = [
+            ("idle", false, 180),
+            ("writing", false, 490),
+            ("searching", false, 800),
+            ("happy", false, 1110),
+            ("idle", true, 1450),
+        ];
+        for (pose_name, winter, cx) in preview_slots {
+            if let Ok(img) = mesh.load_preview_image(pose_name, winter) {
+                let (pw, ph) = img.dimensions();
+                let s = 260.0 / ph.max(1) as f32;
+                let rw = ((pw as f32) * s).round().max(1.0) as u32;
+                let rh = ((ph as f32) * s).round().max(1.0) as u32;
+                let resized = imageops::resize(&img, rw, rh, imageops::FilterType::Lanczos3);
+                blit_alpha(&mut canvas, &resized, cx - (rw as i32) / 2, 368 - rh as i32);
+            }
         }
-    }
+    } else {
+        render_parts_into_slot(&mut canvas, out_dir, &rig.bones, &rig.parts, 180.0, 275.0)?;
+        if let Some(sb) = &rig.sit_bones {
+            if !rig.sit_parts.is_empty() {
+                render_parts_into_slot(&mut canvas, out_dir, sb, &rig.sit_parts, 490.0, 275.0)?;
+            }
+        }
 
-    for (name, cx) in [
-        ("drag", 790),
-        ("lie_window", 1110),
-        ("sleep_corner", 1450),
-    ] {
-        if let Some(pose) = rig.poses.get(name) {
-            let pimg = image::open(out_dir.join(&pose.texture))
-                .map_err(|e| format!("open pose {name}: {e}"))?
-                .to_rgba8();
-            let (pw, ph) = pimg.dimensions();
-            let rw = ((pw as f32) * pose.scale).round().max(1.0) as u32;
-            let rh = ((ph as f32) * pose.scale).round().max(1.0) as u32;
-            let resized = imageops::resize(&pimg, rw, rh, imageops::FilterType::Lanczos3);
-            let ox = cx - ((rw as f32) * pose.anchor[0]).round() as i32;
-            let oy = 368 - ((rh as f32) * pose.anchor[1]).round() as i32;
-            blit_alpha(&mut canvas, &resized, ox, oy);
+        for (name, cx) in [
+            ("drag", 790),
+            ("lie_window", 1110),
+            ("sleep_corner", 1450),
+        ] {
+            if let Some(pose) = rig.poses.get(name) {
+                let pimg = image::open(out_dir.join(&pose.texture))
+                    .map_err(|e| format!("open pose {name}: {e}"))?
+                    .to_rgba8();
+                let (pw, ph) = pimg.dimensions();
+                let rw = ((pw as f32) * pose.scale).round().max(1.0) as u32;
+                let rh = ((ph as f32) * pose.scale).round().max(1.0) as u32;
+                let resized = imageops::resize(&pimg, rw, rh, imageops::FilterType::Lanczos3);
+                let ox = cx - ((rw as f32) * pose.anchor[0]).round() as i32;
+                let oy = 368 - ((rh as f32) * pose.anchor[1]).round() as i32;
+                blit_alpha(&mut canvas, &resized, ox, oy);
+            }
         }
     }
 
@@ -1065,7 +1113,10 @@ mod tests {
         let packs_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("assets")
             .join("packs");
-        for name in ["gemini-chibi.zip", "wuning-silver-palace.zip"] {
+        for name in [
+            "gemini-chibi.zip",
+            "wuning-silver-palace.zip",
+        ] {
             let zip_path = packs_dir.join(name);
             let summary = run_validate_pack(&zip_path)
                 .unwrap_or_else(|e| panic!("bundled pack {name} failed validation: {e}"));

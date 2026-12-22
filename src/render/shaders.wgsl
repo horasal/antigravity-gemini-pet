@@ -45,6 +45,13 @@ fn fs_quad(in: QuadOut) -> @location(0) vec4<f32> {
     return vec4<f32>(s.rgb * in.color.rgb * in.color.a, s.a * in.color.a);
 }
 
+@fragment
+fn fs_mesh(in: QuadOut) -> @location(0) vec4<f32> {
+    // Negative mipmap LOD bias preserves crisp line art when downscaling painted mesh poses
+    let s = textureSampleBias(t_tex, s_tex, in.uv, -0.75);
+    return vec4<f32>(s.rgb * in.color.rgb * in.color.a, s.a * in.color.a);
+}
+
 // ============================================================================
 // Procedural SDF Dual-Track Ring Shader
 // ============================================================================
@@ -94,9 +101,10 @@ fn fs_ring(in: RingOut) -> @location(0) vec4<f32> {
     var out_rgb = vec3<f32>(0.0);
     var out_a = 0.0;
 
-    // Main outer track
+    // Main outer track (scaled by color_a.a so fading HUD leaves zero ghost ring)
+    let vis = clamp(in.color_a.a, 0.0, 1.0);
     let d_outer = abs(r - radius) - half_t;
-    let track_alpha = (1.0 - smoothstep(-aa, aa, d_outer)) * 0.42;
+    let track_alpha = (1.0 - smoothstep(-aa, aa, d_outer)) * 0.42 * vis;
     let track_col = vec3<f32>(0.22, 0.20, 0.38);
     out_rgb = out_rgb * (1.0 - track_alpha) + track_col * track_alpha;
     out_a = track_alpha + out_a * (1.0 - track_alpha);
@@ -114,7 +122,7 @@ fn fs_ring(in: RingOut) -> @location(0) vec4<f32> {
         let sub_r = radius - half_t - 0.08;
         let sub_ht = half_t * 0.42;
         let d_sub = abs(r - sub_r) - sub_ht;
-        let sub_track = (1.0 - smoothstep(-aa, aa, d_sub)) * 0.24;
+        let sub_track = (1.0 - smoothstep(-aa, aa, d_sub)) * 0.24 * vis;
         out_rgb = out_rgb * (1.0 - sub_track) + vec3<f32>(0.32, 0.30, 0.48) * sub_track;
         out_a = max(out_a, sub_track);
 

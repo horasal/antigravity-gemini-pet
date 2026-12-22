@@ -745,12 +745,11 @@ pick_mood = [
 ]
 
 act_emote = [
-  { text = "(adjusts the brim of her fedora)", weight = 1.0, tags = ["act:hat"] },
-  { text = "(taps the corner of the case file)", weight = 1.0, tags = ["act:note"] },
-  { text = "(glances sharply with crimson pupils)", weight = 0.9, tags = ["act:gaze"] },
-  { text = "(gathers the violet-lined cloak behind her shoulders)", weight = 0.8, tags = ["act:cape"] },
-  { text = "(checks the silver pocket watch)", weight = 0.8, tags = ["act:watch"] },
-  { text = "", weight = 1.6 },
+  { text = "", weight = 3.0 },
+  { text = "Noted.", weight = 1.0 },
+  { text = "Proceed.", weight = 1.0 },
+  { text = "Intriguing.", weight = 0.9 },
+  { text = "We shall see.", weight = 0.8 },
 ]
 
 # --- Session Start ---
@@ -1019,13 +1018,13 @@ entry_headpat_composed = [
   "Hands off the fedora and silver curls — restoring tousled ringlets takes longer than reconstructing a scene.",
   "...#pat_combo# uninvited pats do not appear in our retainer agreement. Keep proper distance.",
   "Silver hair is not decorative ears. Hands back on your keyboard.",
-  "(Tilts away protecting her Victorian brim) Even at the bureau folks tried that; manners still apply.",
+  "Even at the bureau folks tried that; manners still apply.",
 ]
 
 entry_headpat_calm_soft = [
   "...Very well. After #pat_combo# rounds, my hat brim will tilt anyway — ten seconds of quiet, then back to the files.",
   "So be it... clearly this case wore on you. Catch your breath, then we resume.",
-  "(A brief flicker softens her crimson gaze before she steadies her brim) Hopeless partner... just don't crush the crown.",
+  "Hopeless partner... just don't crush the crown.",
   "#pat_combo# pats accounted for — calm enough to inspect the next function now?",
 ]
 
@@ -1068,7 +1067,7 @@ entry_sleep = [
 ]
 
 entry_wake = [
-  "Hmm... (lifts her fedora brim as crimson irises snap into focus) Mist hasn't cleared — new commission?",
+  "Hmm... mist hasn't cleared — new commission?",
   "Rest concluded, mind razor-sharp. Place the current exhibits on the desk.",
   "Awake. Whatever logs arrived while I rested, I'll stitch straight back onto the timeline.",
 ]
@@ -1082,7 +1081,7 @@ entry_late_night = [
 entry_idle_perched = [
   "[mood=#pick_mood#]From this top ledge, code reads like cobbled fog-street seams — one crooked brick tilts the block. #act_emote#",
   "[mood=#pick_mood#]Crossing one leg neatly over the other... quiet high ground suits rational thought.",
-  "[mood=#pick_mood#](Checks silver pocket watch) First rule of Silver Palace: silence hides more truth than panic.",
+  "[mood=#pick_mood#]First rule of Silver Palace: silence hides more truth than panic.",
 ]
 
 entry_idle = [

@@ -362,10 +362,28 @@ mod tests {
             "en_wuning.toml",
         ] {
             let path = dir.join(name);
+            let raw = fs::read_to_string(&path).expect("read dialogue corpus");
+            assert!(
+                !raw.contains("tags = [\"act:"),
+                "{name} must not contain stage-direction act:* tags"
+            );
             let compiled = load_corpus_file(&path)
                 .unwrap_or_else(|e| panic!("{name} failed AST compile/validation: {e}"));
             assert!(!compiled.rules.is_empty(), "{name} should have rules");
             assert!(!compiled.grammar.is_empty(), "{name} should have grammar");
+
+            let mut engine = DialogueEngine::load(&path).expect("load engine");
+            let bag = FactAggregator::new().snapshot("UserClick");
+            for _ in 0..8 {
+                let utt = engine.generate(&bag, true).expect("generate click line");
+                for banned in ["(swishes", "（脚尖", "（尾巴", "（轻压"] {
+                    assert!(
+                        !utt.text.contains(banned),
+                        "{name} emitted action description {banned:?}: {}",
+                        utt.text
+                    );
+                }
+            }
         }
     }
 
@@ -865,6 +883,95 @@ entry_v2 = ["热重载ZIP的第二版台词"]
             assert!(!hu.text.is_empty());
             assert!(!wu.text.is_empty());
             assert_ne!(hu.text, wu.text);
+        }
+    }
+
+    #[test]
+    fn expanded_state_aware_events_generate_valid_zh_and_en_lines() {
+        let zh_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join("dialogue")
+            .join("zh_cn_hakimi.toml");
+        let en_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join("dialogue")
+            .join("en_hakimi.toml");
+        let mut zh = DialogueEngine::load(&zh_path).expect("zh corpus");
+        let mut en = DialogueEngine::load(&en_path).expect("en corpus");
+
+        let mut agg = FactAggregator::new();
+        agg.ctx_pct = 0.85;
+        agg.turn_tool_count = 8;
+        agg.active_sessions = 4;
+        agg.subagent_count = 3;
+        agg.quota_pct = Some(0.08);
+        agg.quota_reset = "12m".into();
+        agg.model_short = "Hydrogen".into();
+        agg.tool_category = "writing".into();
+        agg.session_started_at = Instant::now() - std::time::Duration::from_secs(7200);
+
+        let events = [
+            "ToolDrawing",
+            "SubagentStart",
+            "SubagentMany",
+            "ContextCompact",
+            "ContextHigh",
+            "TurnDoneBig",
+            "MultiSessionBusy",
+            "MultiSessionSwamped",
+            "LongRun",
+            "ModelRivalClaude",
+            "ModelRivalGpt",
+            "ModelBackGemini",
+            "QuotaLow",
+            "QuotaCritical",
+            "QuotaEmpty",
+            "QuotaResetSoon",
+            "PokeSurprised",
+            "PokeAnnoyed",
+            "PokePuffed",
+            "PokeRedhot",
+            "PokeSulk",
+            "PokeCoax",
+            "PetShaken",
+            "LongSession",
+            "FridayEvening",
+            "SessionStart",
+            "IdleTick",
+            "SidePeekAttach",
+            "SidePeekFound",
+            "SidePeekIdle",
+            "RunWallBonk",
+            "AppQuit",
+        ];
+
+        for ev in events {
+            let bag = agg.snapshot(ev);
+            let zu = zh
+                .generate(&bag, true)
+                .unwrap_or_else(|| panic!("zh missing reply for {ev}"));
+            let eu = en
+                .generate(&bag, true)
+                .unwrap_or_else(|| panic!("en missing reply for {ev}"));
+            assert!(!zu.text.trim().is_empty(), "empty zh for {ev}");
+            assert!(!eu.text.trim().is_empty(), "empty en for {ev}");
+            assert!(!zu.text.contains('`'), "backtick in zh {ev}: {}", zu.text);
+            assert!(!eu.text.contains('`'), "backtick in en {ev}: {}", eu.text);
+            assert!(
+                !zu.text.contains('#') && !zu.text.contains("${"),
+                "unexpanded token in zh {ev}: {}",
+                zu.text
+            );
+            assert!(
+                !eu.text.contains('#') && !eu.text.contains("${"),
+                "unexpanded token in en {ev}: {}",
+                eu.text
+            );
+            assert!(
+                eu.text.chars().all(|c| c.is_ascii() || c == '—'),
+                "non-ASCII char in en {ev}: {}",
+                eu.text
+            );
         }
     }
 }
