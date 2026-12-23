@@ -1,10 +1,90 @@
 use crate::hook::{HookEventKind, HookPayload};
-use crate::telemetry::quota::QuotaStatus;
-use crate::telemetry::transcript::TranscriptMetrics;
-use chrono::{Datelike, Local, NaiveDate, Timelike};
+use crate::i18n::Lang;
+use crate::telemetry::quota::{QuotaStatus, format_countdown_from};
+use crate::telemetry::transcript::{LiveStatusKind, RunPhase, TranscriptMetrics};
+use chrono::{DateTime, Datelike, Local, NaiveDate, Timelike, Utc};
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopOutcome {
+    Success,
+    Continuing,
+    Canceled,
+    Error,
+}
+
+#[derive(Debug, Clone)]
+struct ConversationContext {
+    lang_stack: String,
+    error_streak: u32,
+    recent_error: String,
+    last_tool: String,
+    last_command: String,
+    touched_files: VecDeque<String>,
+    project_name: String,
+    active_step: String,
+    step_done: usize,
+    step_total: usize,
+    focus_summary: String,
+    tool_summary: String,
+    turn_started_at: Option<Instant>,
+    conversation_started_at: Instant,
+    run_phase: RunPhase,
+    live_status_kind: LiveStatusKind,
+    has_ctx_data: bool,
+    ctx_known: bool,
+    model_short: String,
+    model_family: String,
+    tool_category: String,
+    subagent_count: usize,
+    turn_tool_count: u32,
+    thinking_effort: String,
+    live_status: String,
+    session_title: String,
+    total_prompt_k: u64,
+    ctx_pct: f32,
+    cache_hit_pct: f32,
+    delta_k: f32,
+}
+
+impl ConversationContext {
+    fn new(now: Instant) -> Self {
+        Self {
+            lang_stack: "unknown".into(),
+            error_streak: 0,
+            recent_error: String::new(),
+            last_tool: String::new(),
+            last_command: String::new(),
+            touched_files: VecDeque::with_capacity(10),
+            project_name: String::new(),
+            active_step: String::new(),
+            step_done: 0,
+            step_total: 0,
+            focus_summary: String::new(),
+            tool_summary: String::new(),
+            turn_started_at: None,
+            conversation_started_at: now,
+            run_phase: RunPhase::Idle,
+            live_status_kind: LiveStatusKind::None,
+            has_ctx_data: false,
+            ctx_known: false,
+            model_short: String::new(),
+            model_family: String::new(),
+            tool_category: String::new(),
+            subagent_count: 0,
+            turn_tool_count: 0,
+            thinking_effort: String::new(),
+            live_status: String::new(),
+            session_title: String::new(),
+            total_prompt_k: 0,
+            ctx_pct: 0.0,
+            cache_hit_pct: 0.0,
+            delta_k: 0.0,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PetPosture {
@@ -150,8 +230,12 @@ pub struct FactAggregator {
     pub ctx_pct: f32,
     pub cache_hit_pct: f32,
     pub quota_pct: Option<f32>,
+    pub quota_reset_at: Option<DateTime<Utc>>,
+    pub quota_window_label: &'static str,
     pub hud_hidden: bool,
+    pub privacy_mode: bool,
     pub has_ctx_data: bool,
+    pub ctx_known: bool,
     pub has_quota_data: bool,
     pub model_short: String,
     pub model_family: String,
@@ -166,7 +250,10 @@ pub struct FactAggregator {
     pub last_poke: Option<Instant>,
     pub is_sulking: bool,
     pub session_started_at: Instant,
+    pub conversation_started_at: Instant,
     pub turn_started_at: Option<Instant>,
+    pub run_phase: RunPhase,
+    pub live_status_kind: LiveStatusKind,
     pub project_name: String,
     pub thinking_effort: String,
     pub live_status: String,
@@ -186,6 +273,8 @@ pub struct FactAggregator {
     pub last_activity: Instant,
     pub last_headpat: Option<Instant>,
     pub activity_until: Option<Instant>,
+    active_session_key: String,
+    sessions: HashMap<String, ConversationContext>,
 }
 
 impl Default for FactAggregator {
@@ -207,8 +296,12 @@ impl FactAggregator {
             ctx_pct: 0.0,
             cache_hit_pct: 0.0,
             quota_pct: None,
+            quota_reset_at: None,
+            quota_window_label: "5h",
             hud_hidden: false,
+            privacy_mode: false,
             has_ctx_data: false,
+            ctx_known: false,
             has_quota_data: false,
             model_short: String::new(),
             model_family: String::new(),
@@ -223,7 +316,10 @@ impl FactAggregator {
             last_poke: None,
             is_sulking: false,
             session_started_at: Instant::now(),
+            conversation_started_at: Instant::now(),
             turn_started_at: None,
+            run_phase: RunPhase::Idle,
+            live_status_kind: LiveStatusKind::None,
             project_name: String::new(),
             thinking_effort: String::new(),
             live_status: String::new(),
@@ -243,7 +339,141 @@ impl FactAggregator {
             last_activity: Instant::now(),
             last_headpat: None,
             activity_until: None,
+            active_session_key: String::new(),
+            sessions: HashMap::new(),
         }
+    }
+
+    pub fn switch_session(&mut self, session_key: &str) {
+        if self.active_session_key == session_key {
+            return;
+        }
+        // Save current active context before switching.
+        if !self.active_session_key.is_empty() {
+            if self.sessions.len() >= 32 && !self.sessions.contains_key(&self.active_session_key) {
+                if let Some(oldest_key) = self
+                    .sessions
+                    .iter()
+                    .min_by_key(|(_, c)| c.conversation_started_at)
+                    .map(|(k, _)| k.clone())
+                {
+                    self.sessions.remove(&oldest_key);
+                }
+            }
+            self.sessions.insert(
+                self.active_session_key.clone(),
+                ConversationContext {
+                    lang_stack: self.lang_stack.clone(),
+                    error_streak: self.error_streak,
+                    recent_error: self.recent_error.clone(),
+                    last_tool: self.last_tool.clone(),
+                    last_command: self.last_command.clone(),
+                    touched_files: self.touched_files.clone(),
+                    project_name: self.project_name.clone(),
+                    active_step: self.active_step.clone(),
+                    step_done: self.step_done,
+                    step_total: self.step_total,
+                    focus_summary: self.focus_summary.clone(),
+                    tool_summary: self.tool_summary.clone(),
+                    turn_started_at: self.turn_started_at,
+                    conversation_started_at: self.conversation_started_at,
+                    run_phase: self.run_phase,
+                    live_status_kind: self.live_status_kind.clone(),
+                    has_ctx_data: self.has_ctx_data,
+                    ctx_known: self.ctx_known,
+                    model_short: self.model_short.clone(),
+                    model_family: self.model_family.clone(),
+                    tool_category: self.tool_category.clone(),
+                    subagent_count: self.subagent_count,
+                    turn_tool_count: self.turn_tool_count,
+                    thinking_effort: self.thinking_effort.clone(),
+                    live_status: self.live_status.clone(),
+                    session_title: self.session_title.clone(),
+                    total_prompt_k: self.total_prompt_k,
+                    ctx_pct: self.ctx_pct,
+                    cache_hit_pct: self.cache_hit_pct,
+                    delta_k: self.delta_k,
+                },
+            );
+        }
+
+        let ctx = self
+            .sessions
+            .get(session_key)
+            .cloned()
+            .unwrap_or_else(|| ConversationContext::new(Instant::now()));
+        self.active_session_key = session_key.to_string();
+        self.lang_stack = ctx.lang_stack;
+        self.error_streak = ctx.error_streak;
+        self.recent_error = ctx.recent_error;
+        self.last_tool = ctx.last_tool;
+        self.last_command = ctx.last_command;
+        self.touched_files = ctx.touched_files;
+        self.project_name = ctx.project_name;
+        self.active_step = ctx.active_step;
+        self.step_done = ctx.step_done;
+        self.step_total = ctx.step_total;
+        self.focus_summary = ctx.focus_summary;
+        self.tool_summary = ctx.tool_summary;
+        self.turn_started_at = ctx.turn_started_at;
+        self.conversation_started_at = ctx.conversation_started_at;
+        self.session_started_at = ctx.conversation_started_at;
+        self.run_phase = ctx.run_phase;
+        self.live_status_kind = ctx.live_status_kind;
+        self.has_ctx_data = ctx.has_ctx_data;
+        self.ctx_known = ctx.ctx_known;
+        self.model_short = ctx.model_short;
+        self.model_family = ctx.model_family;
+        self.tool_category = ctx.tool_category;
+        self.subagent_count = ctx.subagent_count;
+        self.turn_tool_count = ctx.turn_tool_count;
+        self.thinking_effort = ctx.thinking_effort;
+        self.live_status = ctx.live_status;
+        self.session_title = ctx.session_title;
+        self.total_prompt_k = ctx.total_prompt_k;
+        self.ctx_pct = ctx.ctx_pct;
+        self.cache_hit_pct = ctx.cache_hit_pct;
+        self.delta_k = ctx.delta_k;
+    }
+
+    pub fn clear_disconnected_session(&mut self) {
+        self.has_ctx_data = false;
+        self.ctx_known = false;
+        self.lang_stack = "unknown".into();
+        let now = Instant::now();
+        self.conversation_started_at = now;
+        self.session_started_at = now;
+        self.model_short.clear();
+        self.model_family.clear();
+        self.tool_category.clear();
+        self.subagent_count = 0;
+        self.turn_tool_count = 0;
+        self.thinking_effort.clear();
+        self.live_status.clear();
+        self.live_status_kind = LiveStatusKind::None;
+        self.session_title.clear();
+        self.total_prompt_k = 0;
+        self.ctx_pct = 0.0;
+        self.cache_hit_pct = 0.0;
+        self.delta_k = 0.0;
+        self.run_phase = RunPhase::Idle;
+        self.turn_started_at = None;
+        self.error_streak = 0;
+        self.recent_error.clear();
+        self.active_step.clear();
+        self.step_done = 0;
+        self.step_total = 0;
+        self.focus_summary.clear();
+        self.tool_summary.clear();
+        self.last_tool.clear();
+        self.last_command.clear();
+        self.touched_files.clear();
+        self.project_name.clear();
+        self.active_session_key.clear();
+    }
+
+    pub fn active_session_key(&self) -> &str {
+        &self.active_session_key
     }
 
     pub fn is_perched(&self) -> bool {
@@ -252,6 +482,10 @@ impl FactAggregator {
 
     pub fn is_side_peeking(&self) -> bool {
         matches!(self.posture, PetPosture::SidePeekLeft | PetPosture::SidePeekRight)
+    }
+
+    pub fn is_window_attached(&self) -> bool {
+        self.is_perched() || self.is_side_peeking()
     }
 
     pub fn is_sleeping(&self) -> bool {
@@ -263,6 +497,7 @@ impl FactAggregator {
         self.cache_hit_pct = m.cache_hit_pct;
         self.delta_k = m.delta_k;
         self.has_ctx_data = m.has_data;
+        self.ctx_known = m.ctx_known;
         self.model_short = m.model_short.clone();
         self.model_family = m.model_family.clone();
         self.tool_category = m.tool_category.clone();
@@ -271,14 +506,30 @@ impl FactAggregator {
         self.turn_tool_count = m.turn_tool_count;
         self.thinking_effort = m.thinking_effort.clone();
         self.live_status = m.live_status.clone();
+        self.live_status_kind = m.live_status_kind.clone();
         self.session_title = m.session_title.clone();
         self.total_prompt_k = m.total_prompt_tokens / 1000;
+        self.run_phase = m.run_phase;
     }
 
     /// Updates visual activity/expression for live transcript stream without altering `posture`.
     pub fn mark_live_agy_state(&mut self, working: bool, is_error: bool, is_done: bool) {
         let now = Instant::now();
         self.last_activity = now;
+        // Always keep logical turn/phase state updated even while being dragged.
+        if is_error {
+            self.run_phase = RunPhase::Error;
+        } else if is_done {
+            self.turn_started_at = None;
+            self.run_phase = RunPhase::Idle;
+        } else if working {
+            if self.turn_started_at.is_none() {
+                self.turn_started_at = Some(now);
+            }
+            if self.run_phase != RunPhase::WaitingInput {
+                self.run_phase = RunPhase::Running;
+            }
+        }
         if self.posture == PetPosture::Dragged {
             return;
         }
@@ -287,7 +538,6 @@ impl FactAggregator {
             self.expression = Expression::Surprised;
             self.activity_until = Some(now + Duration::from_secs(5));
         } else if is_done {
-            self.turn_started_at = None;
             self.activity = PetActivity::Happy;
             self.expression = if self.cache_hit_pct >= 0.65 {
                 Expression::Smug
@@ -297,9 +547,6 @@ impl FactAggregator {
             self.activity_until = Some(now + Duration::from_secs(4));
         } else if working {
             let was_working = self.activity == PetActivity::Working;
-            if self.turn_started_at.is_none() {
-                self.turn_started_at = Some(now);
-            }
             self.activity = PetActivity::Working;
             if !was_working || !self.expression.is_working_steady() {
                 self.expression = if self.error_streak > 0 || self.ctx_pct >= 0.72 {
@@ -313,10 +560,28 @@ impl FactAggregator {
     }
 
     pub fn update_quota(&mut self, q: &QuotaStatus) {
-        self.has_quota_data = q.available;
-        self.quota_pct = if q.available { q.quota_pct } else { None };
-        self.quota_reset = q.gemini_5h_reset.clone().unwrap_or_default();
-        self.quota_weekly_pct = q.gemini_weekly;
+        let primary = q.resolve_primary(&self.model_family);
+        self.has_quota_data = q.available && primary.is_some();
+        if let Some(p) = primary {
+            self.quota_pct = Some(p.pct);
+            self.quota_window_label = p.window_label;
+            self.quota_reset_at = p.reset_at;
+            self.quota_reset = p
+                .reset_at
+                .map(|dt| format_countdown_from(dt, Utc::now(), Lang::Zh))
+                .unwrap_or_default();
+            self.quota_weekly_pct = if p.secondary_label == "Wk" {
+                p.secondary_pct
+            } else {
+                None
+            };
+        } else {
+            self.quota_pct = None;
+            self.quota_window_label = "5h";
+            self.quota_reset_at = None;
+            self.quota_reset.clear();
+            self.quota_weekly_pct = None;
+        }
         self.quota_mood = match self.quota_pct {
             None => "unknown".into(),
             Some(p) if p <= 0.005 => "empty".into(),
@@ -324,8 +589,20 @@ impl FactAggregator {
             Some(p) if p <= 0.30 => "low".into(),
             Some(_) => "ok".into(),
         };
-        let reset_mins = parse_reset_minutes(&self.quota_reset);
-        self.quota_reset_soon = matches!((self.quota_pct, reset_mins), (Some(p), Some(m)) if p <= 0.35 && m <= 30);
+        self.recompute_quota_reset_soon(Utc::now());
+    }
+
+    pub fn recompute_quota_reset_soon(&mut self, now: DateTime<Utc>) {
+        if let Some(dt) = self.quota_reset_at {
+            self.quota_reset = format_countdown_from(dt, now, Lang::Zh);
+            let secs = (dt - now).num_seconds();
+            self.quota_reset_soon =
+                secs > 0 && secs <= 30 * 60 && matches!(self.quota_pct, Some(p) if p <= 0.35);
+        } else {
+            let reset_mins = parse_reset_minutes(&self.quota_reset);
+            self.quota_reset_soon =
+                matches!((self.quota_pct, reset_mins), (Some(p), Some(m)) if p <= 0.35 && m > 0 && m <= 30);
+        }
     }
 
     pub fn record_transcript_command(&mut self, cmd: &str) {
@@ -347,10 +624,8 @@ impl FactAggregator {
                 self.detect_lang_from_file(trimmed);
             }
         }
-        if self.project_name.is_empty() {
-            if let Some(proj) = infer_project_from_path(p) {
-                self.project_name = proj;
-            }
+        if let Some(proj) = infer_project_from_path(p) {
+            self.project_name = proj;
         }
     }
 
@@ -415,11 +690,12 @@ impl FactAggregator {
                 }
             }
             HookEventKind::PreInvocation | HookEventKind::PreToolUse => {
+                if self.turn_started_at.is_none() {
+                    self.turn_started_at = Some(now);
+                }
+                self.run_phase = RunPhase::Running;
                 if self.posture != PetPosture::Dragged {
                     let was_working = self.activity == PetActivity::Working;
-                    if self.turn_started_at.is_none() {
-                        self.turn_started_at = Some(now);
-                    }
                     self.activity = PetActivity::Working;
                     if !was_working || !self.expression.is_working_steady() {
                         self.expression = if self.error_streak > 0 || self.ctx_pct >= 0.72 {
@@ -456,31 +732,66 @@ impl FactAggregator {
                 }
             }
             HookEventKind::Stop => {
-                self.turn_started_at = None;
-                let is_err = payload
-                    .termination_reason
-                    .as_deref()
-                    .map(|r| r == "ERROR")
-                    .unwrap_or(false)
-                    || payload
-                        .error
-                        .as_deref()
-                        .map(|e| !e.trim().is_empty())
-                        .unwrap_or(false);
-                if self.posture != PetPosture::Dragged {
-                    if is_err {
-                        self.error_streak = self.error_streak.saturating_add(1);
-                        self.activity = PetActivity::ErrorShock;
-                        self.expression = Expression::Pout;
-                    } else {
-                        self.activity = PetActivity::Happy;
-                        self.expression = if self.cache_hit_pct >= 0.65 {
-                            Expression::Smug
-                        } else {
-                            Expression::WinkLaugh
-                        };
+                let outcome = classify_stop_outcome(payload);
+                match outcome {
+                    StopOutcome::Continuing => {
+                        self.run_phase = RunPhase::Running;
+                        if self.posture != PetPosture::Dragged {
+                            self.activity = PetActivity::Working;
+                            self.activity_until = Some(now + Duration::from_secs(12));
+                        }
+                        return "StopContinuing".into();
                     }
-                    self.activity_until = Some(now + Duration::from_secs(4));
+                    StopOutcome::Error => {
+                        self.turn_started_at = None;
+                        self.run_phase = RunPhase::Error;
+                        self.error_streak = self.error_streak.saturating_add(1);
+                        let err_text = payload
+                            .error
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| {
+                                payload
+                                    .termination_reason
+                                    .as_deref()
+                                    .map(str::trim)
+                                    .filter(|s| !s.is_empty())
+                            });
+                        if let Some(err) = err_text {
+                            self.recent_error = err.chars().take(64).collect();
+                        }
+                        if self.posture != PetPosture::Dragged {
+                            self.activity = PetActivity::ErrorShock;
+                            self.expression = Expression::Pout;
+                            self.activity_until = Some(now + Duration::from_secs(4));
+                        }
+                        return "StopError".into();
+                    }
+                    StopOutcome::Canceled => {
+                        self.turn_started_at = None;
+                        self.run_phase = RunPhase::Canceled;
+                        if self.posture != PetPosture::Dragged {
+                            self.activity = PetActivity::Idle;
+                            self.expression = Expression::Calm;
+                            self.activity_until = None;
+                        }
+                        return "StopCanceled".into();
+                    }
+                    StopOutcome::Success => {
+                        self.turn_started_at = None;
+                        self.run_phase = RunPhase::Idle;
+                        if self.posture != PetPosture::Dragged {
+                            self.activity = PetActivity::Happy;
+                            self.expression = if self.cache_hit_pct >= 0.65 {
+                                Expression::Smug
+                            } else {
+                                Expression::WinkLaugh
+                            };
+                            self.activity_until = Some(now + Duration::from_secs(4));
+                        }
+                        return "Stop".into();
+                    }
                 }
             }
             HookEventKind::Unknown(_) => {}
@@ -620,11 +931,38 @@ impl FactAggregator {
         if self.posture == PetPosture::Dragged || self.activity == PetActivity::Sleeping {
             return None;
         }
+        let idle = now.duration_since(self.last_activity).as_secs_f32();
+        let active_run_fresh = self.run_phase == RunPhase::Running && idle < 600.0;
+
         if let Some(until) = self.activity_until {
             if now >= until {
                 self.activity_until = None;
-                self.activity = PetActivity::Idle;
-                self.expression = Expression::Smile;
+                if active_run_fresh {
+                    self.activity = PetActivity::Working;
+                    if !self.expression.is_working_steady() {
+                        self.expression = if self.error_streak > 0 || self.ctx_pct >= 0.72 {
+                            Expression::Jitome
+                        } else {
+                            Expression::Serious
+                        };
+                    }
+                } else if self.run_phase == RunPhase::WaitingInput {
+                    self.activity = PetActivity::Idle;
+                    self.expression = Expression::Surprised;
+                } else {
+                    self.activity = PetActivity::Idle;
+                    self.expression = Expression::Smile;
+                }
+            }
+        }
+        if active_run_fresh && self.activity == PetActivity::Idle && self.activity_until.is_none() {
+            self.activity = PetActivity::Working;
+            if !self.expression.is_working_steady() {
+                self.expression = if self.error_streak > 0 || self.ctx_pct >= 0.72 {
+                    Expression::Jitome
+                } else {
+                    Expression::Serious
+                };
             }
         }
         if self.is_sulking {
@@ -639,7 +977,9 @@ impl FactAggregator {
                 }
             }
         }
-        let idle = now.duration_since(self.last_activity).as_secs_f32();
+        if active_run_fresh || self.run_phase == RunPhase::WaitingInput {
+            return None;
+        }
         if self.activity == PetActivity::Idle && idle >= idle_sleep_secs * 0.75 {
             self.expression = Expression::Drowsy;
         }
@@ -662,12 +1002,51 @@ impl FactAggregator {
         scalars.insert("event_kind".into(), event_kind.to_string());
         scalars.insert("lang_stack".into(), self.lang_stack.clone());
         scalars.insert("last_tool".into(), self.last_tool.clone());
-        scalars.insert("last_command".into(), self.last_command.clone());
-        scalars.insert("recent_error".into(), self.recent_error.clone());
-        scalars.insert(
-            "last_file".into(),
-            self.touched_files.back().cloned().unwrap_or_default(),
-        );
+        let (
+            safe_cmd,
+            safe_file,
+            safe_title,
+            safe_step,
+            safe_focus,
+            safe_tool_sum,
+            safe_project,
+            safe_err,
+            safe_status,
+        ) = if self.privacy_mode {
+            (
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                if self.live_status_kind != LiveStatusKind::None {
+                    crate::i18n::format_live_status(
+                        &crate::i18n::sanitize_live_status_kind(&self.live_status_kind),
+                        Lang::Zh,
+                    )
+                } else {
+                    String::new()
+                },
+            )
+        } else {
+            (
+                self.last_command.clone(),
+                self.touched_files.back().cloned().unwrap_or_default(),
+                self.session_title.clone(),
+                self.active_step.clone(),
+                self.focus_summary.clone(),
+                self.tool_summary.clone(),
+                self.project_name.clone(),
+                self.recent_error.clone(),
+                self.live_status.clone(),
+            )
+        };
+        scalars.insert("last_command".into(), safe_cmd);
+        scalars.insert("recent_error".into(), safe_err);
+        scalars.insert("last_file".into(), safe_file);
         scalars.insert("posture".into(), self.posture.as_str().to_string());
         scalars.insert("activity".into(), self.activity.as_str().to_string());
         scalars.insert("active_mode".into(), self.activity.as_str().to_string());
@@ -736,14 +1115,19 @@ impl FactAggregator {
             "is_sulking".into(),
             if self.is_sulking { "true" } else { "false" }.into(),
         );
-        scalars.insert("project_name".into(), self.project_name.clone());
+        scalars.insert("project_name".into(), safe_project);
         scalars.insert("thinking_effort".into(), self.thinking_effort.clone());
-        scalars.insert("live_status".into(), self.live_status.clone());
-        scalars.insert("quota_reset".into(), self.quota_reset.clone());
-        scalars.insert("session_title".into(), self.session_title.clone());
-        scalars.insert("active_step".into(), self.active_step.clone());
-        scalars.insert("focus_summary".into(), self.focus_summary.clone());
-        scalars.insert("tool_summary".into(), self.tool_summary.clone());
+        scalars.insert("live_status".into(), safe_status);
+        scalars.insert("quota_window".into(), self.quota_window_label.to_string());
+        let live_reset = self
+            .quota_reset_at
+            .map(|dt| format_countdown_from(dt, Utc::now(), Lang::Zh))
+            .unwrap_or_else(|| self.quota_reset.clone());
+        scalars.insert("quota_reset".into(), live_reset);
+        scalars.insert("session_title".into(), safe_title);
+        scalars.insert("active_step".into(), safe_step);
+        scalars.insert("focus_summary".into(), safe_focus);
+        scalars.insert("tool_summary".into(), safe_tool_sum);
         let step_progress = if self.step_total > 0 {
             format!("{}/{}", self.step_done, self.step_total)
         } else {
@@ -756,7 +1140,9 @@ impl FactAggregator {
         numbers.insert("step_done".into(), self.step_done as f64);
         numbers.insert("step_total".into(), self.step_total as f64);
         numbers.insert("delta_k".into(), self.delta_k as f64);
-        numbers.insert("ctx_pct".into(), (self.ctx_pct * 100.0) as f64);
+        if self.ctx_known {
+            numbers.insert("ctx_pct".into(), (self.ctx_pct * 100.0) as f64);
+        }
         numbers.insert("cache_hit_pct".into(), (self.cache_hit_pct * 100.0) as f64);
         numbers.insert("total_k".into(), self.total_prompt_k as f64);
         if let Some(q) = self.quota_pct {
@@ -830,6 +1216,31 @@ impl FactAggregator {
     }
 }
 
+pub fn classify_stop_outcome(payload: &HookPayload) -> StopOutcome {
+    if payload.continuation_active == Some(true) || payload.fully_idle == Some(false) {
+        return StopOutcome::Continuing;
+    }
+    let reason = payload
+        .termination_reason
+        .as_deref()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase();
+    if matches!(reason.as_str(), "ERROR" | "FAILED" | "TIMEOUT" | "MAX_STEPS")
+        || payload
+            .error
+            .as_deref()
+            .map(|e| !e.trim().is_empty())
+            .unwrap_or(false)
+    {
+        return StopOutcome::Error;
+    }
+    if matches!(reason.as_str(), "USER_CANCELED" | "USER_CANCELLED" | "CANCELLED" | "CANCELED" | "ABORTED") {
+        return StopOutcome::Canceled;
+    }
+    StopOutcome::Success
+}
+
 pub fn parse_reset_minutes(s: &str) -> Option<i64> {
     let t = s.trim();
     if t.is_empty() {
@@ -837,6 +1248,9 @@ pub fn parse_reset_minutes(s: &str) -> Option<i64> {
     }
     if t == "即将刷新" || t.eq_ignore_ascii_case("soon") {
         return Some(0);
+    }
+    if t == "<1m" {
+        return Some(1);
     }
     if t.contains('d') {
         return None;
@@ -1124,5 +1538,166 @@ mod tests {
             Some("fest_midautumn")
         );
         assert_eq!(festival_for(NaiveDate::from_ymd_opt(2026, 4, 8).unwrap()), None);
+    }
+
+    #[test]
+    fn audit_session_isolation_cancel_outcome_dragged_and_privacy() {
+        let mut agg = FactAggregator::new();
+        agg.switch_session("sess-a");
+        agg.project_name = "alpha".into();
+        agg.error_streak = 3;
+        agg.last_command = "cargo test".into();
+        agg.record_transcript_file("edit_file", "d:\\proj\\secret.rs");
+        agg.session_title = "Private Task".into();
+        agg.active_step = "Editing secret".into();
+        agg.focus_summary = "Sensitive focus".into();
+        agg.tool_summary = "Sensitive tool".into();
+
+        // Privacy mode blanks sensitive snapshot fields
+        agg.privacy_mode = true;
+        let priv_snap = agg.snapshot("IdleTick");
+        assert_eq!(priv_snap.get_str("last_command"), Some(""));
+        assert_eq!(priv_snap.get_str("last_file"), Some(""));
+        assert_eq!(priv_snap.get_str("session_title"), Some(""));
+        assert_eq!(priv_snap.get_str("active_step"), Some(""));
+        assert_eq!(priv_snap.get_str("focus_summary"), Some(""));
+        assert_eq!(priv_snap.get_str("tool_summary"), Some(""));
+        agg.privacy_mode = false;
+
+        // Switching sessions isolates project_name and error_streak
+        agg.switch_session("sess-b");
+        assert_eq!(agg.project_name, "");
+        assert_eq!(agg.error_streak, 0);
+        agg.switch_session("sess-a");
+        assert_eq!(agg.project_name, "alpha");
+        assert_eq!(agg.error_streak, 3);
+
+        // Stop with USER_CANCELED yields StopCanceled and does not set Happy
+        let canceled =
+            HookPayload::parse_json(r#"{"hookEventName":"Stop","terminationReason":"USER_CANCELED"}"#)
+                .unwrap();
+        assert_eq!(agg.ingest_hook(&canceled), "StopCanceled");
+        assert_ne!(agg.activity, PetActivity::Happy);
+
+        // Dragged posture preserves turn_started_at and error_streak on hooks
+        agg.posture = PetPosture::Dragged;
+        agg.error_streak = 0;
+        let pre = HookPayload::parse_json(r#"{"hookEventName":"PreInvocation"}"#).unwrap();
+        agg.ingest_hook(&pre);
+        assert!(agg.turn_started_at.is_some());
+        let err_post =
+            HookPayload::parse_json(r#"{"hookEventName":"PostToolUse","error":"boom"}"#).unwrap();
+        agg.ingest_hook(&err_post);
+        assert_eq!(agg.error_streak, 1);
+
+        // tick_timers keeps Working while RunPhase::Running
+        agg.posture = PetPosture::Grounded;
+        agg.run_phase = RunPhase::Running;
+        agg.activity = PetActivity::Idle;
+        agg.activity_until = Some(Instant::now() - Duration::from_secs(1));
+        agg.last_activity = Instant::now() - Duration::from_secs(300);
+        assert!(agg.tick_timers(240.0).is_none());
+        assert_eq!(agg.activity, PetActivity::Working);
+
+        // Second-pass audit checks: privacy redacts project/error/status, ctx_known gates ctx_pct,
+        // past-due quota reset clears reset_soon, Stop FAILED records recent_error, disconnect resets lang_stack.
+        agg.privacy_mode = true;
+        agg.project_name = "secret-proj".into();
+        agg.recent_error = "secret err".into();
+        agg.live_status_kind = crate::telemetry::transcript::LiveStatusKind::ToolReading("priv.rs".into());
+        let ps = agg.snapshot("IdleTick");
+        assert_eq!(ps.get_str("project_name"), Some(""));
+        assert_eq!(ps.get_str("recent_error"), Some(""));
+        assert_eq!(ps.get_str("live_status"), Some("阅读源码中"));
+        agg.privacy_mode = false;
+
+        agg.ctx_known = false;
+        assert!(agg.snapshot("IdleTick").get_num("ctx_pct").is_none());
+
+        agg.quota_pct = Some(0.10);
+        agg.quota_reset_at = Some(Utc::now() - chrono::Duration::seconds(60));
+        agg.recompute_quota_reset_soon(Utc::now());
+        assert!(!agg.quota_reset_soon, "past-due reset must not stay reset_soon");
+
+        let failed_stop =
+            HookPayload::parse_json(r#"{"hookEventName":"Stop","terminationReason":"FAILED","error":"boom-stop"}"#)
+                .unwrap();
+        assert_eq!(agg.ingest_hook(&failed_stop), "StopError");
+        assert_eq!(agg.recent_error, "boom-stop");
+
+        let failed_no_err =
+            HookPayload::parse_json(r#"{"hookEventName":"Stop","terminationReason":"TIMEOUT"}"#)
+                .unwrap();
+        assert_eq!(agg.ingest_hook(&failed_no_err), "StopError");
+        assert_eq!(agg.recent_error, "TIMEOUT");
+
+        // quota_weekly_pct is populated only when secondary_label == "Wk"
+        agg.model_family = "gemini".into();
+        let q_wk = QuotaStatus {
+            available: true,
+            gemini_5h: Some(0.6),
+            gemini_weekly: Some(0.7),
+            ..Default::default()
+        };
+        agg.update_quota(&q_wk);
+        assert_eq!(agg.quota_weekly_pct, Some(0.7));
+
+        let q_3p_sec = QuotaStatus {
+            available: true,
+            gemini_weekly: Some(0.7),
+            third_party_5h: Some(0.4),
+            ..Default::default()
+        };
+        agg.update_quota(&q_3p_sec);
+        assert_eq!(agg.quota_weekly_pct, None);
+
+        agg.model_family = "claude".into();
+        let q_g5h_sec = QuotaStatus {
+            available: true,
+            gemini_5h: Some(0.5),
+            third_party_weekly: Some(0.8),
+            ..Default::default()
+        };
+        agg.update_quota(&q_g5h_sec);
+        assert_eq!(agg.quota_weekly_pct, None);
+
+        agg.lang_stack = "rust".into();
+        agg.clear_disconnected_session();
+        assert_eq!(agg.lang_stack, "unknown");
+
+        // switch_session isolates transcript-sourced fields
+        agg.switch_session("iso-a");
+        agg.has_ctx_data = true;
+        agg.ctx_known = true;
+        agg.model_short = "Neon".into();
+        agg.model_family = "gemini".into();
+        agg.session_title = "Session A".into();
+        agg.live_status = "Reading foo.rs".into();
+        agg.ctx_pct = 0.75;
+        agg.cache_hit_pct = 0.91;
+        agg.switch_session("iso-b");
+        assert!(!agg.has_ctx_data);
+        assert_eq!(agg.session_title, "");
+        assert_eq!(agg.model_short, "");
+        assert_eq!(agg.live_status, "");
+        assert_eq!(agg.ctx_pct, 0.0);
+        assert_eq!(agg.cache_hit_pct, 0.0);
+        agg.switch_session("iso-a");
+        assert!(agg.has_ctx_data);
+        assert_eq!(agg.session_title, "Session A");
+        assert_eq!(agg.model_short, "Neon");
+        assert_eq!(agg.live_status, "Reading foo.rs");
+        assert!((agg.ctx_pct - 0.75).abs() < 1e-6);
+
+        // tick_timers transitions Idle (activity_until: None, Running) into Working
+        agg.posture = PetPosture::Grounded;
+        agg.activity = PetActivity::Idle;
+        agg.activity_until = None;
+        agg.run_phase = RunPhase::Running;
+        agg.last_activity = Instant::now();
+        let _ = agg.tick_timers(240.0);
+        assert_eq!(agg.activity, PetActivity::Working);
+
+        assert_eq!(parse_reset_minutes("<1m"), Some(1));
     }
 }

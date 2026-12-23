@@ -119,11 +119,22 @@ fn run_hook_client() {
         let trimmed = input.trim();
         if !trimmed.is_empty() {
             if let Ok(payload) = hook::HookPayload::parse_json(trimmed) {
-                let delivered = ipc::client::send_hook_event(&payload).unwrap_or(false);
-                if !delivered {
+                let outcome = ipc::client::send_hook_event(&payload)
+                    .unwrap_or(ipc::client::SendOutcome::Busy);
+                if outcome == ipc::client::SendOutcome::NotListening {
                     let cfg = config::AppConfig::load_or_default();
                     if cfg.autostart_daemon_on_hook {
                         spawn_detached_daemon();
+                        // Retry briefly (<=1.2s, well within the 2s hook timeout) so the first event isn't dropped.
+                        for _ in 0..20 {
+                            std::thread::sleep(std::time::Duration::from_millis(60));
+                            if matches!(
+                                ipc::client::send_hook_event(&payload),
+                                Ok(ipc::client::SendOutcome::Delivered)
+                            ) {
+                                break;
+                            }
+                        }
                     }
                 }
             }
@@ -161,7 +172,10 @@ fn maybe_attach_parent_console() {}
 fn spawn_detached_daemon() {
     if let Ok(exe) = std::env::current_exe() {
         let mut cmd = std::process::Command::new(exe);
-        cmd.arg("daemon");
+        cmd.arg("daemon")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -171,6 +185,117 @@ fn spawn_detached_daemon() {
         }
         let _ = cmd.spawn();
     }
+}
+
+fn paths_refer_same(a: &Path, b: &Path) -> bool {
+    let na = fs::canonicalize(a).unwrap_or_else(|_| a.to_path_buf());
+    let nb = fs::canonicalize(b).unwrap_or_else(|_| b.to_path_buf());
+    if na == nb {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        return na.to_string_lossy().eq_ignore_ascii_case(&nb.to_string_lossy());
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+fn copy_file_atomic(src: &Path, dst: &Path) -> Result<(), String> {
+    if paths_refer_same(src, dst) {
+        return Ok(());
+    }
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+    }
+    let mut tmp_os = dst.as_os_str().to_os_string();
+    tmp_os.push(".tmp");
+    let tmp_path = PathBuf::from(tmp_os);
+    if let Err(e) = fs::copy(src, &tmp_path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("copy {} -> {}: {e}", src.display(), dst.display()));
+    }
+    if let Err(e) = fs::rename(&tmp_path, dst) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("finalize {}: {e}", dst.display()));
+    }
+    Ok(())
+}
+
+fn merge_hooks_json(src: &Path, dst: &Path) -> Result<(), String> {
+    if paths_refer_same(src, dst) {
+        return Ok(());
+    }
+    if !dst.exists() {
+        return copy_file_atomic(src, dst);
+    }
+    let Ok(existing_raw) = fs::read_to_string(dst) else {
+        tracing::warn!("Could not read existing {} as UTF-8; preserving it untouched", dst.display());
+        return Ok(());
+    };
+    let Ok(mut merged_val) = serde_json::from_str::<serde_json::Value>(&existing_raw) else {
+        return Ok(()); // preserve user-edited non-JSON/custom file rather than clobbering
+    };
+    let src_raw = fs::read_to_string(src).map_err(|e| format!("read {}: {e}", src.display()))?;
+    let new_val: serde_json::Value =
+        serde_json::from_str(&src_raw).map_err(|e| format!("parse {}: {e}", src.display()))?;
+
+    // Merge bundled defaults INTO existing_val so all user-added hook groups and custom fields survive.
+    if let (Some(dst_obj), Some(src_obj)) = (merged_val.as_object_mut(), new_val.as_object()) {
+        for (k, src_v) in src_obj {
+            match dst_obj.get_mut(k) {
+                None => {
+                    dst_obj.insert(k.clone(), src_v.clone());
+                }
+                Some(dst_v) => {
+                    if let (Some(dst_entry), Some(src_entry)) =
+                        (dst_v.as_object_mut(), src_v.as_object())
+                    {
+                        for (ek, ev) in src_entry {
+                            if ek == "enabled" {
+                                // Preserve user's enabled toggle if already configured.
+                                dst_entry.entry(ek.clone()).or_insert_with(|| ev.clone());
+                            } else {
+                                // Keep user-customized fields (timeouts, extra matchers, custom hooks) intact.
+                                dst_entry.entry(ek.clone()).or_insert_with(|| ev.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let rendered = serde_json::to_string_pretty(&merged_val)
+        .map_err(|e| format!("serialize hooks.json: {e}"))?;
+    let mut tmp_os = dst.as_os_str().to_os_string();
+    tmp_os.push(".tmp");
+    let tmp_path = PathBuf::from(tmp_os);
+    if let Err(e) = fs::write(&tmp_path, rendered) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("write {}: {e}", tmp_path.display()));
+    }
+    if let Err(e) = fs::rename(&tmp_path, dst) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("finalize {}: {e}", dst.display()));
+    }
+    Ok(())
+}
+
+fn default_pack_zip_out(dir: &Path) -> PathBuf {
+    let resolved = if dir.as_os_str() == "." || dir.file_name().is_none() {
+        fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
+    } else {
+        dir.to_path_buf()
+    };
+    let name = resolved
+        .file_name()
+        .map(|n| format!("{}.zip", n.to_string_lossy()))
+        .unwrap_or_else(|| "pack.zip".to_string());
+    resolved
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| p.join(&name))
+        .unwrap_or_else(|| PathBuf::from(name))
 }
 
 fn run_install_plugin() -> Result<PathBuf, String> {
@@ -185,6 +310,10 @@ fn run_install_plugin() -> Result<PathBuf, String> {
     if !src_plugin.exists() {
         return Err(format!("Plugin source folder not found at {}", src_plugin.display()));
     }
+    let exe_src = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
+    if !src_plugin.join("plugin.json").is_file() {
+        return Err(format!("Missing required plugin manifest at {}", src_plugin.join("plugin.json").display()));
+    }
 
     let bin_dir = install_dir.join("bin");
     let plugin_assets_dir = install_dir.join("assets");
@@ -193,33 +322,32 @@ fn run_install_plugin() -> Result<PathBuf, String> {
         fs::create_dir_all(d).map_err(|e| format!("create dir {}: {e}", d.display()))?;
     }
 
-    for file in ["plugin.json", "hooks.json", "README.md"] {
-        let from = src_plugin.join(file);
-        if from.exists() {
-            fs::copy(&from, install_dir.join(file))
-                .map_err(|e| format!("copy {file}: {e}"))?;
-        }
-    }
-    let logo_src = src_plugin.join("assets").join("logo.png");
-    if logo_src.exists() {
-        fs::copy(&logo_src, plugin_assets_dir.join("logo.png"))
-            .map_err(|e| format!("copy logo.png: {e}"))?;
-    }
-
-    let exe_src = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
     let exe_name = exe_src
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("gemini-chan.exe");
-    fs::copy(&exe_src, bin_dir.join(exe_name))
-        .map_err(|e| format!("copy executable: {e}"))?;
+    // Copy executable first (atomically) before updating manifests/assets.
+    copy_file_atomic(&exe_src, &bin_dir.join(exe_name))?;
 
-    let packs_src = config::resolve_resource_path(Path::new("assets/packs"));
-    if packs_src.exists() {
-        let packs_dst = bin_assets_dir.join("packs");
-        if packs_dst.exists() {
-            let _ = fs::remove_dir_all(&packs_dst);
+    for file in ["plugin.json", "README.md"] {
+        let from = src_plugin.join(file);
+        if from.exists() {
+            copy_file_atomic(&from, &install_dir.join(file))?;
         }
+    }
+    let hooks_src = src_plugin.join("hooks.json");
+    if hooks_src.exists() {
+        merge_hooks_json(&hooks_src, &install_dir.join("hooks.json"))?;
+    }
+    let logo_src = src_plugin.join("assets").join("logo.png");
+    if logo_src.exists() {
+        copy_file_atomic(&logo_src, &plugin_assets_dir.join("logo.png"))?;
+    }
+
+    // Additive staged update: never wipe user-added packs, fonts, or dialogue files.
+    let packs_src = config::resolve_resource_path(Path::new("assets/packs"));
+    let packs_dst = bin_assets_dir.join("packs");
+    if packs_src.exists() && !paths_refer_same(&packs_src, &packs_dst) {
         fs::create_dir_all(&packs_dst)
             .map_err(|e| format!("mkdir {}: {e}", packs_dst.display()))?;
         let mut zipped_stems = std::collections::HashSet::new();
@@ -235,10 +363,9 @@ fn run_install_plugin() -> Result<PathBuf, String> {
                     .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
             {
                 if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                    zipped_stems.insert(stem.to_string());
+                    zipped_stems.insert(stem.to_ascii_lowercase());
                 }
-                fs::copy(&path, packs_dst.join(entry.file_name()))
-                    .map_err(|e| format!("copy {}: {e}", path.display()))?;
+                copy_file_atomic(&path, &packs_dst.join(entry.file_name()))?;
             }
         }
         for entry in fs::read_dir(&packs_src)
@@ -248,7 +375,7 @@ fn run_install_plugin() -> Result<PathBuf, String> {
             let path = entry.path();
             if path.is_dir() {
                 let dir_name = entry.file_name();
-                if !zipped_stems.contains(&dir_name.to_string_lossy().into_owned()) {
+                if !zipped_stems.contains(&dir_name.to_string_lossy().to_ascii_lowercase()) {
                     copy_dir_recursive(&path, &packs_dst.join(&dir_name))?;
                 }
             }
@@ -257,11 +384,8 @@ fn run_install_plugin() -> Result<PathBuf, String> {
 
     for sub in ["fonts", "dialogue"] {
         let src = config::resolve_resource_path(&Path::new("assets").join(sub));
-        if src.exists() {
-            let dst = bin_assets_dir.join(sub);
-            if dst.exists() {
-                let _ = fs::remove_dir_all(&dst);
-            }
+        let dst = bin_assets_dir.join(sub);
+        if src.exists() && !paths_refer_same(&src, &dst) {
             copy_dir_recursive(&src, &dst)?;
         }
     }
@@ -270,6 +394,9 @@ fn run_install_plugin() -> Result<PathBuf, String> {
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    if paths_refer_same(src, dst) {
+        return Ok(());
+    }
     fs::create_dir_all(dst).map_err(|e| format!("mkdir {}: {e}", dst.display()))?;
     for entry in fs::read_dir(src).map_err(|e| format!("read_dir {}: {e}", src.display()))? {
         let entry = entry.map_err(|e| format!("dir entry: {e}"))?;
@@ -278,8 +405,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
         if ty.is_dir() {
             copy_dir_recursive(&entry.path(), &target)?;
         } else if ty.is_file() {
-            fs::copy(entry.path(), &target)
-                .map_err(|e| format!("copy {}: {e}", entry.path().display()))?;
+            copy_file_atomic(&entry.path(), &target)?;
         }
     }
     Ok(())
@@ -381,7 +507,7 @@ fn main() {
             }
         },
         Some(Command::PackZip { dir, out }) => {
-            let out_zip = out.unwrap_or_else(|| dir.with_extension("zip"));
+            let out_zip = out.unwrap_or_else(|| default_pack_zip_out(&dir));
             match pack_source::write_dir_to_zip(&dir, &out_zip) {
                 Ok(n) => {
                     println!("Packed {n} files into {}", out_zip.display());
@@ -467,5 +593,42 @@ mod tests {
             assert!(arr[0].get("matcher").is_some());
             assert!(arr[0].get("hooks").and_then(|h| h.as_array()).is_some());
         }
+    }
+
+    #[test]
+    fn merge_hooks_json_preserves_user_groups_custom_fields_and_non_utf8() {
+        let dir = std::env::temp_dir().join(format!(
+            "gemini_chan_hooks_merge_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src_hooks.json");
+        let dst = dir.join("dst_hooks.json");
+        fs::write(
+            &src,
+            r#"{"gemini-chan-pet":{"enabled":false,"Stop":[{"command":"bundled-stop"}]}}"#,
+        )
+        .unwrap();
+        fs::write(
+            &dst,
+            r#"{"user-custom-group":{"enabled":true},"gemini-chan-pet":{"enabled":true,"timeout":9,"PreToolUse":[{"command":"mine"}]}}"#,
+        )
+        .unwrap();
+        crate::merge_hooks_json(&src, &dst).unwrap();
+        let merged: Value = serde_json::from_str(&fs::read_to_string(&dst).unwrap()).unwrap();
+        assert_eq!(merged["user-custom-group"]["enabled"], Value::Bool(true));
+        assert_eq!(merged["gemini-chan-pet"]["enabled"], Value::Bool(true));
+        assert_eq!(merged["gemini-chan-pet"]["timeout"], Value::from(9));
+        assert!(merged["gemini-chan-pet"]["PreToolUse"].is_array());
+        assert!(merged["gemini-chan-pet"]["Stop"].is_array());
+
+        // Non-UTF-8 file must be preserved untouched
+        let raw_bad = vec![0xFFu8, 0xFE, 0x41, 0x00];
+        fs::write(&dst, &raw_bad).unwrap();
+        crate::merge_hooks_json(&src, &dst).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), raw_bad);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

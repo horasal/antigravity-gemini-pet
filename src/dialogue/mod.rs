@@ -146,6 +146,26 @@ pub struct DialogueEngine {
     _watcher: Option<RecommendedWatcher>,
 }
 
+#[derive(Debug, Clone)]
+pub struct PendingUtterance {
+    pub utterance: Utterance,
+    rule: crate::dialogue::rules::Rule,
+    used_templates: Vec<String>,
+    bypass_budget: bool,
+}
+
+pub fn fallback_event_chain(event_kind: &str) -> &'static [&'static str] {
+    match event_kind {
+        "TurnDoneBig" => &["AgyTurnDone", "Stop"],
+        "AgyTurnDone" => &["Stop"],
+        "PokeSurprised" | "PokeAnnoyed" | "PokePuffed" | "PokeRedhot" | "PokeSulk"
+        | "PokeCoax" => &["UserClick"],
+        "PetShaken" => &["WindowShake"],
+        "RunWallBonk" => &["WindowShake"],
+        _ => &[],
+    }
+}
+
 impl DialogueEngine {
     #[cfg(test)]
     pub fn load(path: &Path) -> Result<Self, String> {
@@ -171,6 +191,24 @@ impl DialogueEngine {
         fallback_path: &Path,
         lang: Lang,
     ) -> Result<Self, String> {
+        Self::load_from_pack_for_lang_with_candidates(
+            pack,
+            pack_dialogue_rel,
+            &[],
+            external_override,
+            fallback_path,
+            lang,
+        )
+    }
+
+    pub fn load_from_pack_for_lang_with_candidates(
+        pack: &PackSource,
+        pack_dialogue_rel: Option<&str>,
+        extra_candidates: &[String],
+        external_override: Option<&Path>,
+        fallback_path: &Path,
+        lang: Lang,
+    ) -> Result<Self, String> {
         if let Some(ext) = external_override {
             if ext.exists() {
                 let origin = CorpusOrigin::File(ext.to_path_buf());
@@ -180,25 +218,23 @@ impl DialogueEngine {
         }
         let chosen_rel = pack_dialogue_rel
             .filter(|rel| pack.exists(rel))
+            .map(str::to_string)
             .or_else(|| {
-                if lang == Lang::En && pack.exists("dialogue/en_hakimi.toml") {
-                    Some("dialogue/en_hakimi.toml")
-                } else if pack.exists("dialogue/zh_cn_hakimi.toml") {
-                    Some("dialogue/zh_cn_hakimi.toml")
-                } else {
-                    None
-                }
+                extra_candidates
+                    .iter()
+                    .find(|rel| pack.exists(rel))
+                    .cloned()
             });
 
         if let Some(rel) = chosen_rel {
             let origin = match pack {
-                PackSource::Directory(dir) => CorpusOrigin::File(dir.join(rel)),
+                PackSource::Directory(dir) => CorpusOrigin::File(dir.join(&rel)),
                 PackSource::Zip { path, .. } => CorpusOrigin::ZipEntry {
                     zip_path: path.clone(),
-                    entry: rel.to_string(),
+                    entry: rel.clone(),
                 },
             };
-            let resolved = infer_corpus_lang(rel, lang);
+            let resolved = infer_corpus_lang(&rel, lang);
             return Self::from_origin(origin, resolved);
         }
 
@@ -256,17 +292,81 @@ impl DialogueEngine {
         }
     }
 
+    #[cfg(test)]
     pub fn generate(&mut self, bag: &FactBag, force_user: bool) -> Option<Utterance> {
         self.generate_at(bag, force_user, Instant::now())
     }
 
+    #[cfg(test)]
     pub fn generate_at(
         &mut self,
         bag: &FactBag,
         force_user: bool,
         now: Instant,
     ) -> Option<Utterance> {
-        self.reload_if_changed();
+        let pending = self.prepare_at(bag, force_user, now)?;
+        let out = pending.utterance.clone();
+        self.commit_utterance(&pending, now);
+        Some(out)
+    }
+
+    /// Selects and expands an utterance WITHOUT consuming attention budget, template history, or cooldowns.
+    /// Call `commit_utterance` only once the bubble is actually displayed to the user.
+    pub fn prepare_at(
+        &mut self,
+        bag: &FactBag,
+        force_user: bool,
+        now: Instant,
+    ) -> Option<PendingUtterance> {
+        if let Some(p) = self.prepare_single_bag(bag, force_user, now) {
+            return Some(p);
+        }
+        if let Some(ev) = bag.get_str("event_kind") {
+            for fb in fallback_event_chain(ev) {
+                let mut fb_bag = bag.clone();
+                fb_bag.scalars.insert("event_kind".into(), (*fb).to_string());
+                if let Some(p) = self.prepare_single_bag(&fb_bag, force_user, now) {
+                    return Some(p);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn has_rule_for(&self, bag: &FactBag) -> bool {
+        if rules::has_matching_rule(&self.corpus.rules, bag) {
+            return true;
+        }
+        if let Some(ev) = bag.get_str("event_kind") {
+            for fb in fallback_event_chain(ev) {
+                let mut fb_bag = bag.clone();
+                fb_bag.scalars.insert("event_kind".into(), (*fb).to_string());
+                if rules::has_matching_rule(&self.corpus.rules, &fb_bag) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub fn commit_utterance(&mut self, pending: &PendingUtterance, now: Instant) {
+        self.budget
+            .commit(&pending.utterance.text, pending.bypass_budget, now);
+        for tpl in &pending.used_templates {
+            if self.recent_templates.len() >= 180 {
+                self.recent_templates.pop_front();
+            }
+            self.recent_templates.push_back(tpl.clone());
+        }
+        self.matcher_state.record_fired(&pending.rule, now);
+    }
+
+    fn prepare_single_bag(
+        &mut self,
+        bag: &FactBag,
+        force_user: bool,
+        now: Instant,
+    ) -> Option<PendingUtterance> {
         let mut rng = thread_rng();
 
         let rule = self
@@ -296,7 +396,9 @@ impl DialogueEngine {
         for _ in 0..24 {
             let mut ctx =
                 ExpansionCtx::new_with_history(&self.corpus.grammar, &req, &history_counts, &mut rng);
-            let raw = ctx.expand_symbol(&rule.entry, 0);
+            let Some(raw) = ctx.expand_symbol_opt(&rule.entry, 0) else {
+                continue;
+            };
             let clean = normalize_punctuation(&raw, self.lang);
             if clean.is_empty() {
                 continue;
@@ -337,25 +439,21 @@ impl DialogueEngine {
             return None;
         };
 
-        self.budget.commit(&text, bypass, now);
-        for tpl in tpls {
-            if self.recent_templates.len() >= 180 {
-                self.recent_templates.pop_front();
-            }
-            self.recent_templates.push_back(tpl);
-        }
-
-        self.matcher_state.record_fired(&rule, now);
         let expression = rule
             .expression
             .as_deref()
             .and_then(Expression::from_name);
 
-        Some(Utterance {
-            text,
-            expression,
-            topic: rule.topic,
-            mood,
+        Some(PendingUtterance {
+            utterance: Utterance {
+                text,
+                expression,
+                topic: rule.topic.clone(),
+                mood,
+            },
+            rule,
+            used_templates: tpls,
+            bypass_budget: bypass,
         })
     }
 }
@@ -875,5 +973,73 @@ entry_v2 = ["热重载ZIP的第二版台词"]
                 eu.text
             );
         }
+    }
+
+    #[test]
+    fn prepare_at_is_non_mutating_and_wuning_fallback_chain_resolves() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let zh_path = root.join("assets").join("dialogue").join("zh_cn_hakimi.toml");
+        let mut eng = DialogueEngine::load(&zh_path).expect("zh corpus");
+        let agg = FactAggregator::new();
+        let bag = agg.snapshot("IdleTick");
+        let now = Instant::now();
+
+        let p1 = eng.prepare_at(&bag, false, now).expect("prepare 1");
+        // Without commit_utterance, preparing again must not hit budget throttle
+        let p2 = eng.prepare_at(&bag, false, now).expect("prepare 2 without commit");
+        assert!(!p1.utterance.text.is_empty());
+        assert!(!p2.utterance.text.is_empty());
+
+        // Commit then verify Wuning pack resolves fallback events cleanly
+        eng.commit_utterance(&p1, now);
+        let wuning_src = PackSource::open(&root.join("assets/packs/wuning-silver-palace.zip"))
+            .expect("open wuning zip");
+        let manifest = crate::rig_schema::load_pack_manifest(&wuning_src).unwrap();
+        let candidates = manifest.dialogue_candidates(Lang::Zh);
+        let primary = manifest.dialogue_for(Lang::Zh);
+        let mut wuning = DialogueEngine::load_from_pack_for_lang_with_candidates(
+            &wuning_src,
+            primary,
+            &candidates,
+            None,
+            &root.join("assets/dialogue/zh_cn_hakimi.toml"),
+            Lang::Zh,
+        )
+        .expect("load wuning dialogue");
+        for ev in ["TurnDoneBig", "PokeSurprised"] {
+            let wbag = agg.snapshot(ev);
+            assert!(
+                wuning.prepare_at(&wbag, true, now).is_some(),
+                "wuning should resolve fallback chain for {ev}"
+            );
+        }
+
+        // has_rule_for distinguishes throttled/on-cooldown rules from unmapped events
+        let idle_bag = agg.snapshot("IdleTick");
+        assert!(eng.has_rule_for(&idle_bag));
+        let unmapped_bag = agg.snapshot("TotallyUnknownEventXYZ");
+        assert!(!eng.has_rule_for(&unmapped_bag));
+
+        // Reset clause formats imminent reset cleanly in Zh and En
+        let mut reset_agg = FactAggregator::new();
+        reset_agg.quota_pct = Some(0.10);
+        reset_agg.quota_reset = "即将刷新".into();
+        let zh_reset_out = eng.generate_at(
+            &reset_agg.snapshot("QuotaLow"),
+            true,
+            now + std::time::Duration::from_secs(600),
+        );
+        if let Some(u) = zh_reset_out {
+            assert!(!u.text.contains("即将刷新 后重置"), "broken Zh reset clause: {}", u.text);
+        }
+        let zh_req = GrammarRequest::from_fact_bag_for_lang(&reset_agg.snapshot("QuotaLow"), Lang::Zh);
+        let en_req = GrammarRequest::from_fact_bag_for_lang(&reset_agg.snapshot("QuotaLow"), Lang::En);
+        let mut rng = rand::thread_rng();
+        let zh_clause = grammar::ExpansionCtx::new(&eng.corpus.grammar, &zh_req, &mut rng)
+            .expand_symbol("reset_clause", 0);
+        let en_clause = grammar::ExpansionCtx::new(&eng.corpus.grammar, &en_req, &mut rng)
+            .expand_symbol("reset_clause", 0);
+        assert_eq!(zh_clause, "（即将刷新）");
+        assert_eq!(en_clause, " (resets soon)");
     }
 }

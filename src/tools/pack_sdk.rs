@@ -751,17 +751,12 @@ pub fn run_render_preview(pack_dir: &Path, out_path: Option<&Path>) -> Result<Pa
             pack_dir.display()
         ));
     }
-    let rig_rel = if pack_dir.join("pack.toml").is_file() {
-        let src = PackSource::open(pack_dir)?;
-        load_pack_manifest(&src)?.rig
-    } else {
-        "rig.toml".to_string()
-    };
-    let rig_path = pack_dir.join(&rig_rel);
-    let raw_rig = fs::read_to_string(&rig_path)
-        .map_err(|e| format!("read {}: {e}", rig_path.display()))?;
+    let src = PackSource::open(pack_dir)?;
+    let manifest = load_pack_manifest(&src).ok();
+    let rig_rel = crate::rig_schema::resolve_rig_rel(&src, manifest.as_ref());
+    let raw_rig = src.read_to_string(&rig_rel)?;
     let rig: RigConfig = toml::from_str(&raw_rig)
-        .map_err(|e| format!("parse {}: {e}", rig_path.display()))?;
+        .map_err(|e| format!("parse {rig_rel}: {e}"))?;
 
     let final_out = out_path
         .map(PathBuf::from)
@@ -804,7 +799,7 @@ pub fn run_validate_pack(pack_path: &Path) -> Result<String, String> {
         errors.push("rig.toml: [expressions] must contain at least one expression".to_string());
     } else {
         if !assets.rig.expressions.contains_key("smile") {
-            errors.push("rig.toml: [expressions] should define 'smile' baseline".to_string());
+            tracing::warn!("rig [expressions] has no 'smile' key; runtime will use fallback expression");
         }
         let mut ref_dims: Option<(u32, u32)> = None;
         let mut min_chin = u32::MAX;
@@ -911,24 +906,13 @@ pub fn run_validate_pack(pack_path: &Path) -> Result<String, String> {
         }
     }
 
-    let mut dialogue_paths: Vec<String> = Vec::new();
-    if let Some(rel) = manifest.dialogue.as_deref() {
-        if src.exists(rel) {
-            dialogue_paths.push(rel.to_string());
+    let mut dialogue_paths = Vec::new();
+    for rel in manifest.dialogue_candidates(crate::i18n::Lang::Zh) {
+        if src.exists(&rel) {
+            dialogue_paths.push(rel);
         } else {
             errors.push(format!("pack.toml dialogue file missing: '{rel}'"));
         }
-    }
-    let mut i18n_keys: Vec<_> = manifest.dialogue_i18n.keys().collect();
-    i18n_keys.sort();
-    for lang_key in i18n_keys {
-        let rel = &manifest.dialogue_i18n[lang_key];
-        if !dialogue_paths.iter().any(|p| p == rel) {
-            dialogue_paths.push(rel.clone());
-        }
-    }
-    if dialogue_paths.is_empty() && src.exists("dialogue/zh_cn_hakimi.toml") {
-        dialogue_paths.push("dialogue/zh_cn_hakimi.toml".to_string());
     }
 
     let mut dialogue_rules = 0usize;

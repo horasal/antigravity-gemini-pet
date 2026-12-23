@@ -685,20 +685,23 @@ impl GrammarRequest {
         time_vec.push(CompiledChoice::literal(""));
         transient_rules.insert("time_adverb".into(), time_vec);
 
-        let ctx_pct = bag.get_num("ctx_pct").unwrap_or(0.0).round() as i32;
-        transient_rules.insert(
-            "ctx_num".into(),
-            vec![CompiledChoice::literal(format!("{ctx_pct}%"))],
-        );
+        let ctx_str = match bag.get_num("ctx_pct") {
+            Some(c) => format!("{}%", c.round() as i32),
+            None => "—".to_string(),
+        };
+        transient_rules.insert("ctx_num".into(), vec![CompiledChoice::literal(ctx_str)]);
         let cache_pct = bag.get_num("cache_hit_pct").unwrap_or(0.0).round() as i32;
         transient_rules.insert(
             "cache_num".into(),
             vec![CompiledChoice::literal(format!("{cache_pct}%"))],
         );
-        let quota_pct = bag.get_num("quota_pct").unwrap_or(100.0).round() as i32;
+        let quota_str = match bag.get_num("quota_pct") {
+            Some(q) => format!("{}%", q.round() as i32),
+            None => "—".to_string(),
+        };
         transient_rules.insert(
             "quota_num".into(),
-            vec![CompiledChoice::literal(format!("{quota_pct}%"))],
+            vec![CompiledChoice::literal(quota_str)],
         );
 
         let combo = bag.get_num("headpat_combo").unwrap_or(1.0) as u32;
@@ -768,6 +771,8 @@ impl GrammarRequest {
         );
         let reset_clause = if reset.is_empty() {
             String::new()
+        } else if reset == "即将刷新" {
+            "（即将刷新）".to_string()
         } else {
             format!("（{reset} 后重置）")
         };
@@ -785,17 +790,33 @@ impl GrammarRequest {
             vec![CompiledChoice::literal(weekly_clause)],
         );
 
+        let win_label = bag.get_str("quota_window").unwrap_or("5h");
+        let is_weekly = win_label.eq_ignore_ascii_case("Wk");
         let quota_choices = match bag.get_num("quota_pct") {
             Some(v) => {
                 let pct = v.round() as i32;
-                vec![
-                    CompiledChoice::literal(format!("5h 配额剩 {pct}%")),
-                    CompiledChoice::literal(format!("5h 电量还有 {pct}%")),
-                    CompiledChoice::literal(format!("五小时窗口余量 {pct}%")),
-                    CompiledChoice::literal(format!("手头还握着 {pct}% 的 5h 配额")),
-                ]
+                if is_weekly {
+                    vec![
+                        CompiledChoice::literal(format!("本周配额剩 {pct}%")),
+                        CompiledChoice::literal(format!("周限余量 {pct}%")),
+                        CompiledChoice::literal(format!("手头还握着 {pct}% 的本周配额")),
+                    ]
+                } else {
+                    vec![
+                        CompiledChoice::literal(format!("5h 配额剩 {pct}%")),
+                        CompiledChoice::literal(format!("5h 电量还有 {pct}%")),
+                        CompiledChoice::literal(format!("五小时窗口余量 {pct}%")),
+                        CompiledChoice::literal(format!("手头还握着 {pct}% 的 5h 配额")),
+                    ]
+                }
             }
-            None => vec![CompiledChoice::literal("5h 配额待刷新")],
+            None => {
+                if is_weekly {
+                    vec![CompiledChoice::literal("本周配额待刷新")]
+                } else {
+                    vec![CompiledChoice::literal("5h 配额待刷新")]
+                }
+            }
         };
         transient_rules.insert("quota_clause".into(), quota_choices);
 
@@ -977,20 +998,23 @@ impl GrammarRequest {
         time_vec.push(CompiledChoice::literal(""));
         transient_rules.insert("time_adverb".into(), time_vec);
 
-        let ctx_pct = bag.get_num("ctx_pct").unwrap_or(0.0).round() as i32;
-        transient_rules.insert(
-            "ctx_num".into(),
-            vec![CompiledChoice::literal(format!("{ctx_pct}%"))],
-        );
+        let ctx_str = match bag.get_num("ctx_pct") {
+            Some(c) => format!("{}%", c.round() as i32),
+            None => "—".to_string(),
+        };
+        transient_rules.insert("ctx_num".into(), vec![CompiledChoice::literal(ctx_str)]);
         let cache_pct = bag.get_num("cache_hit_pct").unwrap_or(0.0).round() as i32;
         transient_rules.insert(
             "cache_num".into(),
             vec![CompiledChoice::literal(format!("{cache_pct}%"))],
         );
-        let quota_pct = bag.get_num("quota_pct").unwrap_or(100.0).round() as i32;
+        let quota_str = match bag.get_num("quota_pct") {
+            Some(q) => format!("{}%", q.round() as i32),
+            None => "—".to_string(),
+        };
         transient_rules.insert(
             "quota_num".into(),
-            vec![CompiledChoice::literal(format!("{quota_pct}%"))],
+            vec![CompiledChoice::literal(quota_str)],
         );
 
         let combo = bag.get_num("headpat_combo").unwrap_or(1.0) as u32;
@@ -1061,6 +1085,8 @@ impl GrammarRequest {
         );
         let reset_clause = if reset.is_empty() {
             String::new()
+        } else if reset.eq_ignore_ascii_case("soon") {
+            " (resets soon)".to_string()
         } else {
             format!(" (resets in {reset})")
         };
@@ -1078,16 +1104,31 @@ impl GrammarRequest {
             vec![CompiledChoice::literal(weekly_clause)],
         );
 
+        let win_label = bag.get_str("quota_window").unwrap_or("5h");
+        let is_weekly = win_label.eq_ignore_ascii_case("Wk");
         let quota_choices = match bag.get_num("quota_pct") {
             Some(v) => {
                 let pct = v.round() as i32;
-                vec![
-                    CompiledChoice::literal(format!("5h quota at {pct}%")),
-                    CompiledChoice::literal(format!("{pct}% left in the 5h window")),
-                    CompiledChoice::literal(format!("5h tank sitting at {pct}%")),
-                ]
+                if is_weekly {
+                    vec![
+                        CompiledChoice::literal(format!("weekly quota at {pct}%")),
+                        CompiledChoice::literal(format!("{pct}% left in the weekly quota")),
+                    ]
+                } else {
+                    vec![
+                        CompiledChoice::literal(format!("5h quota at {pct}%")),
+                        CompiledChoice::literal(format!("{pct}% left in the 5h window")),
+                        CompiledChoice::literal(format!("5h tank sitting at {pct}%")),
+                    ]
+                }
             }
-            None => vec![CompiledChoice::literal("5h quota pending")],
+            None => {
+                if is_weekly {
+                    vec![CompiledChoice::literal("weekly quota pending")]
+                } else {
+                    vec![CompiledChoice::literal("5h quota pending")]
+                }
+            }
         };
         transient_rules.insert("quota_clause".into(), quota_choices);
 
@@ -1225,9 +1266,14 @@ impl<'a, R: Rng> ExpansionCtx<'a, R> {
         }
     }
 
+    #[cfg(test)]
     pub fn expand_symbol(&mut self, symbol: &str, depth: usize) -> String {
+        self.expand_symbol_opt(symbol, depth).unwrap_or_default()
+    }
+
+    pub fn expand_symbol_opt(&mut self, symbol: &str, depth: usize) -> Option<String> {
         if depth >= MAX_DEPTH {
-            return String::new();
+            return Some(String::new());
         }
         let choices = self
             .request
@@ -1236,15 +1282,13 @@ impl<'a, R: Rng> ExpansionCtx<'a, R> {
             .or_else(|| self.static_grammar.get(symbol));
 
         let Some(choices) = choices else {
-            return String::new();
+            return Some(String::new());
         };
         if choices.is_empty() {
-            return String::new();
+            return Some(String::new());
         }
 
-        let Some((chosen_idx, choice)) = self.pick_choice(symbol, choices) else {
-            return String::new();
-        };
+        let (chosen_idx, choice) = self.pick_choice(symbol, choices)?;
 
         let fingerprint = format!("{symbol}#{chosen_idx}");
         self.used_templates.insert(fingerprint);
@@ -1253,14 +1297,14 @@ impl<'a, R: Rng> ExpansionCtx<'a, R> {
         }
 
         self.scopes.push(HashMap::new());
-        let out = self.eval_nodes(&choice.template.nodes, depth + 1);
+        let out = self.eval_nodes_opt(&choice.template.nodes, depth + 1);
         self.scopes.pop();
         out
     }
 
-    fn eval_nodes(&mut self, nodes: &[TemplateNode], depth: usize) -> String {
+    fn eval_nodes_opt(&mut self, nodes: &[TemplateNode], depth: usize) -> Option<String> {
         if depth >= MAX_DEPTH {
-            return String::new();
+            return Some(String::new());
         }
         let mut out = String::new();
         for node in nodes {
@@ -1273,11 +1317,11 @@ impl<'a, R: Rng> ExpansionCtx<'a, R> {
                 }
                 TemplateNode::Symbol(segments) => {
                     let sym_name = self.resolve_segments(segments);
-                    let expanded = self.expand_symbol(&sym_name, depth + 1);
+                    let expanded = self.expand_symbol_opt(&sym_name, depth + 1)?;
                     out.push_str(&expanded);
                 }
                 TemplateNode::Assign { var, value } => {
-                    let evaluated = self.eval_nodes(value, depth + 1);
+                    let evaluated = self.eval_nodes_opt(value, depth + 1)?;
                     if var == "mood" {
                         self.last_mood = Some(evaluated.clone());
                     }
@@ -1287,7 +1331,7 @@ impl<'a, R: Rng> ExpansionCtx<'a, R> {
                 }
             }
         }
-        out
+        Some(out)
     }
 
     fn resolve_segments(&self, segments: &[SymSegment]) -> String {
@@ -1336,9 +1380,7 @@ impl<'a, R: Rng> ExpansionCtx<'a, R> {
         }
 
         if eligible.is_empty() {
-            for (idx, c) in choices.iter().enumerate() {
-                eligible.push((idx, c, 0));
-            }
+            return None;
         }
 
         let min_penalty = eligible.iter().map(|x| x.2).min().unwrap_or(0);
@@ -1493,5 +1535,77 @@ mod tests {
         bad_param.insert("root".into(), vec![ChoiceDef::plain("#opner_${mood}#")]);
         bad_param.insert("opener_tsun".into(), vec![ChoiceDef::plain("hi")]);
         assert!(compile_and_validate_grammar(&["root"], &bad_param).is_err());
+    }
+
+    #[test]
+    fn pick_choice_returns_none_when_all_fail_filters_and_missing_quota_is_dash() {
+        let mut raw = HashMap::new();
+        raw.insert(
+            "root".into(),
+            vec![ChoiceDef::Rich {
+                text: "filtered".into(),
+                weight: 1.0,
+                tags: Vec::new(),
+                requires_tags: vec!["never_set".into()],
+                forbids_tags: Vec::new(),
+            }],
+        );
+        let grammar = compile_and_validate_grammar(&["root"], &raw).unwrap();
+        let empty_bag = FactBag {
+            scalars: HashMap::new(),
+            numbers: HashMap::new(),
+        };
+        let req = GrammarRequest::from_fact_bag(&empty_bag);
+        let mut rng = StdRng::seed_from_u64(7);
+        let mut ctx = ExpansionCtx::new(&grammar, &req, &mut rng);
+        assert!(ctx.pick_choice("root", &grammar["root"]).is_none());
+
+        let mut qraw = HashMap::new();
+        qraw.insert("root".into(), vec![ChoiceDef::plain("Q:#quota_num#")]);
+        let qgrammar = compile_and_validate_grammar(&["root"], &qraw).unwrap();
+        let qreq = GrammarRequest::from_fact_bag(&empty_bag);
+        let mut qrng = StdRng::seed_from_u64(7);
+        let mut qctx = ExpansionCtx::new(&qgrammar, &qreq, &mut qrng);
+        assert_eq!(qctx.expand_symbol("root", 0), "Q:—");
+
+        // Nested sub-symbol failing tag filters aborts expansion instead of splicing empty string
+        let mut nraw = HashMap::new();
+        nraw.insert("root".into(), vec![ChoiceDef::plain("err: #sub#")]);
+        nraw.insert(
+            "sub".into(),
+            vec![ChoiceDef::Rich {
+                text: "never".into(),
+                weight: 1.0,
+                tags: Vec::new(),
+                requires_tags: vec!["missing".into()],
+                forbids_tags: Vec::new(),
+            }],
+        );
+        let ngrammar = compile_and_validate_grammar(&["root"], &nraw).unwrap();
+        let mut nctx = ExpansionCtx::new(&ngrammar, &qreq, &mut qrng);
+        assert!(nctx.expand_symbol_opt("root", 0).is_none());
+
+        // Unknown ctx_pct -> "—" and weekly quota_window uses weekly wording
+        let mut wscalars = HashMap::new();
+        wscalars.insert("quota_window".into(), "Wk".into());
+        let mut wnums = HashMap::new();
+        wnums.insert("quota_pct".into(), 42.0);
+        let wbag = FactBag {
+            scalars: wscalars,
+            numbers: wnums,
+        };
+        let mut c_raw = HashMap::new();
+        c_raw.insert("root".into(), vec![ChoiceDef::plain("#ctx_num#|#quota_clause#")]);
+        let cgrammar = compile_and_validate_grammar(&["root"], &c_raw).unwrap();
+        let creq_zh = GrammarRequest::from_fact_bag_for_lang(&wbag, Lang::Zh);
+        let mut cctx_zh = ExpansionCtx::new(&cgrammar, &creq_zh, &mut qrng);
+        let out_zh = cctx_zh.expand_symbol("root", 0);
+        assert!(out_zh.starts_with("—|"), "got {out_zh}");
+        assert!(!out_zh.contains("5h") && !out_zh.contains("五小时"), "got {out_zh}");
+        let creq_en = GrammarRequest::from_fact_bag_for_lang(&wbag, Lang::En);
+        let mut cctx_en = ExpansionCtx::new(&cgrammar, &creq_en, &mut qrng);
+        let out_en = cctx_en.expand_symbol("root", 0);
+        assert!(out_en.starts_with("—|"), "got {out_en}");
+        assert!(out_en.contains("weekly"), "got {out_en}");
     }
 }

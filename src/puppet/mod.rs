@@ -86,7 +86,7 @@ pub struct DrawQuad {
 }
 
 impl DrawQuad {
-    pub fn hit_test(&self, tex: &LoadedTexture, px: f32, py: f32) -> bool {
+    pub fn hit_test_uv(&self, tex: &LoadedTexture, px: f32, py: f32) -> Option<(f32, f32)> {
         let dx = px - self.pos[0];
         let dy = py - self.pos[1];
         let c = self.angle_rad.cos();
@@ -95,7 +95,12 @@ impl DrawQuad {
         let ly = -dx * s + dy * c + self.anchor[1] * self.size[1];
         let u = lx / self.size[0].max(1.0);
         let v = ly / self.size[1].max(1.0);
-        tex.hit_uv(u, v)
+        tex.hit_uv(u, v).then_some((u, v))
+    }
+
+    #[allow(dead_code)]
+    pub fn hit_test(&self, tex: &LoadedTexture, px: f32, py: f32) -> bool {
+        self.hit_test_uv(tex, px, py).is_some()
     }
 }
 
@@ -109,9 +114,14 @@ pub struct PuppetAssets {
 
 impl PuppetAssets {
     pub fn load_from_source(pack: &PackSource) -> Result<Self, String> {
-        let raw_toml = pack.read_to_string("rig.toml")?;
+        let rig_rel = crate::rig_schema::resolve_rig_rel(pack, None);
+        Self::load_from_source_with_rig(pack, &rig_rel)
+    }
+
+    pub fn load_from_source_with_rig(pack: &PackSource, rig_rel: &str) -> Result<Self, String> {
+        let raw_toml = pack.read_to_string(rig_rel)?;
         let mut rig: RigConfig = toml::from_str(&raw_toml)
-            .map_err(|e| format!("parse rig.toml in {}: {e}", pack.path().display()))?;
+            .map_err(|e| format!("parse {rig_rel} in {}: {e}", pack.path().display()))?;
 
         if let Some(mesh_cfg) = rig.mesh_rig.clone() {
             let mesh_assets = MeshRigAssets::load(pack, mesh_cfg)?;
@@ -175,6 +185,15 @@ impl PuppetAssets {
                 bones.root_pos[1] + bones.torso_offset[1] + bones.head_offset[1],
             ],
         }
+    }
+
+    pub fn supports_side_peek(&self) -> bool {
+        if let Some(mesh) = &self.mesh_assets {
+            return mesh.default_poses.contains_key("edge_left")
+                && mesh.default_poses.contains_key("edge_right");
+        }
+        self.rig.poses.contains_key("side_peek_left")
+            && self.rig.poses.contains_key("side_peek_right")
     }
 
     pub fn all_spring_specs(&self) -> Vec<&PartSpec> {

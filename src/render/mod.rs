@@ -95,10 +95,12 @@ pub struct FrameOverlayState<'a> {
     pub show_hud: bool,
     pub hud_alpha: f32,
     pub has_ctx: bool,
+    pub ctx_known: bool,
     pub ctx_pct: f32,
     pub cache_hit_pct: f32,
     pub has_quota: bool,
     pub quota_pct: Option<f32>,
+    pub pet_opacity: f32,
     pub theme: ResolvedUiTheme,
     pub bubble: Option<(RectF, &'a CachedPixmap, f32)>,
     pub menu: Option<&'a CachedPixmap>,
@@ -567,7 +569,7 @@ impl WgpuRenderer {
         self.mesh_textures.clear();
     }
 
-    pub fn upload_character_pack(&mut self, textures: &HashMap<String, LoadedTexture>) {
+    pub fn upload_character_pack_in_place(&mut self, textures: &mut HashMap<String, LoadedTexture>) {
         self.character_atlas = None;
         self.character_uvs.clear();
         self.standalone_textures.clear();
@@ -578,17 +580,17 @@ impl WgpuRenderer {
         }
 
         let mut uploaded = 0usize;
-        for (id, tex) in textures {
+        for (id, tex) in textures.iter_mut() {
             if tex.rgba.is_empty() || tex.width == 0 || tex.height == 0 {
                 continue;
             }
-            let mut premul = Vec::with_capacity(tex.rgba.len());
-            for px in tex.rgba.chunks_exact(4) {
+            let mut rgba = std::mem::take(&mut tex.rgba);
+            for px in rgba.chunks_exact_mut(4) {
                 let p = premultiply_pixel([px[0], px[1], px[2], px[3]], false);
-                premul.extend_from_slice(&p);
+                px.copy_from_slice(&p);
             }
             let idx = self.standalone_textures.len();
-            self.standalone_textures.push(create_gpu_texture_mipmapped(
+            self.standalone_textures.push(create_gpu_texture_mipmapped_owned(
                 &self.device,
                 &self.queue,
                 &self.tex_bind_group_layout,
@@ -596,7 +598,7 @@ impl WgpuRenderer {
                 id,
                 tex.width,
                 tex.height,
-                &premul,
+                rgba,
             ));
             self.standalone_index.insert(id.clone(), idx);
             uploaded += 1;
@@ -758,10 +760,11 @@ impl WgpuRenderer {
             }
             let base_vert = self.mesh_verts.len() as u32;
             let idx_start = self.mesh_indices.len() as u32;
+            let pop = state.pet_opacity.clamp(0.0, 1.0);
             self.mesh_verts.extend(mc.vertices.iter().map(|v| QuadVertex {
                 pos: v.pos,
                 uv: v.uv,
-                color: v.color,
+                color: [v.color[0], v.color[1], v.color[2], v.color[3] * pop],
             }));
             self.mesh_indices
                 .extend(mc.indices.iter().map(|&i| base_vert + i));
@@ -770,7 +773,9 @@ impl WgpuRenderer {
         }
 
         // 2. Puppet quads (batched via single atlas) & particles
+        let pop = state.pet_opacity.clamp(0.0, 1.0);
         for q in state.quads {
+            let tint = [q.tint[0], q.tint[1], q.tint[2], q.tint[3] * pop];
             if let Some(&uv_rect) = self.character_uvs.get(&q.texture_id) {
                 if self.character_atlas.is_some() {
                     let start = self.quad_verts.len() as u32;
@@ -781,7 +786,7 @@ impl WgpuRenderer {
                         q.anchor,
                         q.angle_rad,
                         uv_rect,
-                        q.tint,
+                        tint,
                     );
                     push_batch(&mut self.draw_batches, BatchKey::CharacterAtlas, start, 6);
                     continue;
@@ -796,7 +801,7 @@ impl WgpuRenderer {
                     q.anchor,
                     q.angle_rad,
                     [0.0, 0.0, 1.0, 1.0],
-                    q.tint,
+                    tint,
                 );
                 push_batch(&mut self.draw_batches, BatchKey::Standalone(idx), start, 6);
             }
@@ -857,7 +862,7 @@ impl WgpuRenderer {
 
         // 4. Procedural SDF rings rendered ON TOP of the HUD card
         if state.show_hud && hud_a > 0.01 && (state.has_ctx || state.has_quota) {
-            if state.has_ctx {
+            if state.has_ctx && state.ctx_known {
                 let mut ctx_color = if state.ctx_pct >= 0.78 {
                     ResolvedUiTheme::f32_rgba(state.theme.ring_crit)
                 } else if state.ctx_pct >= 0.50 {
@@ -1084,6 +1089,28 @@ fn create_gpu_texture_mipmapped(
     height: u32,
     premul: &[u8],
 ) -> GpuTexture {
+    create_gpu_texture_mipmapped_owned(
+        device,
+        queue,
+        layout,
+        sampler,
+        label,
+        width,
+        height,
+        premul.to_vec(),
+    )
+}
+
+fn create_gpu_texture_mipmapped_owned(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    label: &str,
+    width: u32,
+    height: u32,
+    mut cur_buf: Vec<u8>,
+) -> GpuTexture {
     let w = width.max(1);
     let h = height.max(1);
     let mip_levels = (w.max(h).ilog2() + 1).max(1);
@@ -1105,7 +1132,6 @@ fn create_gpu_texture_mipmapped(
 
     let mut cur_w = w;
     let mut cur_h = h;
-    let mut cur_buf = premul.to_vec();
     for level in 0..mip_levels {
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {

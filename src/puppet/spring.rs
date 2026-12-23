@@ -46,14 +46,14 @@ impl SecondOrderSpring {
     }
 
     pub fn update(&mut self, dt: f32, target: f32) -> f32 {
-        let total_dt = dt.clamp(0.0005, 0.15);
+        let total_dt = dt.clamp(0.0005, 1.0);
         let xd = (target - self.xp) / total_dt;
         self.xp = target;
 
         let steps = if total_dt <= 0.04 {
             1usize
         } else {
-            (total_dt / 0.033).ceil().min(5.0) as usize
+            (total_dt / 0.033).ceil().min(30.0) as usize
         };
         let sub_dt = total_dt / steps as f32;
         let k2_stable = self

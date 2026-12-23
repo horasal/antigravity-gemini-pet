@@ -166,6 +166,12 @@ fn default_weight() -> f32 {
     1.0
 }
 
+pub fn has_matching_rule(rules: &[Rule], bag: &FactBag) -> bool {
+    rules
+        .iter()
+        .any(|r| r.predicates.iter().all(|p| p.matches(bag)))
+}
+
 #[derive(Debug, Default)]
 pub struct RuleMatcherState {
     pub rule_last_fired: HashMap<String, Instant>,

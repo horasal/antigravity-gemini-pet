@@ -56,6 +56,13 @@ pub struct IdlePlaySpot {
     pub seat_y: i32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FocusResult {
+    Focused,
+    FoundButDenied,
+    NotFound,
+}
+
 pub trait DesktopPlatform {
     fn apply_overlay_styles(&self, self_hwnd: isize);
     fn set_always_on_top(&self, self_hwnd: isize, on_top: bool);
@@ -76,6 +83,7 @@ pub trait DesktopPlatform {
         pet_screen_x: i32,
         pet_mid_y: i32,
         self_hwnd: isize,
+        min_side_margin_px: i32,
     ) -> Option<SidePerchTarget>;
     fn tracked_window_rect(&self, target_hwnd: isize) -> Option<ScreenRect>;
     fn foreground_perch_candidate(&self, self_hwnd: isize, min_headroom_px: i32)
@@ -87,8 +95,12 @@ pub trait DesktopPlatform {
         self_hwnd: isize,
         include_windows: bool,
         min_headroom_px: i32,
+        min_side_margin_px: i32,
     ) -> Vec<IdlePlaySpot>;
-    fn focus_antigravity(&self) -> bool;
+    fn focus_antigravity(&self) -> FocusResult;
+    fn is_primary_mouse_down(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(windows)]

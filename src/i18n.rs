@@ -115,6 +115,9 @@ pub fn localize_live_status(status: &str, lang: Lang) -> String {
             if let Some(rest) = status.strip_prefix("写入 ") {
                 return format!("Write {rest}");
             }
+            if let Some(rest) = status.strip_prefix("阅读 ") {
+                return format!("Read {rest}");
+            }
             match status {
                 "思考中…" => "Thinking…".into(),
                 "步骤出错" => "Step Error".into(),
@@ -123,12 +126,114 @@ pub fn localize_live_status(status: &str, lang: Lang) -> String {
                 "开始执行" => "Executing…".into(),
                 "复核方案" => "Reviewing…".into(),
                 "运行命令" => "Running cmd".into(),
+                "绘图生成中" => "Generating art".into(),
                 "子任务协作" => "Subagent…".into(),
                 "阅读源码中" => "Reading code".into(),
                 "检索资料中" => "Searching web".into(),
                 other => other.to_string(),
             }
         }
+    }
+}
+
+pub fn sanitize_live_status_kind(
+    kind: &crate::telemetry::transcript::LiveStatusKind,
+) -> crate::telemetry::transcript::LiveStatusKind {
+    use crate::telemetry::transcript::LiveStatusKind;
+    match kind {
+        LiveStatusKind::ToolReading(_) => LiveStatusKind::ToolReading(String::new()),
+        LiveStatusKind::ToolWriting { write, .. } => LiveStatusKind::ToolWriting {
+            write: *write,
+            name: String::new(),
+        },
+        LiveStatusKind::ToolRunning(_) => LiveStatusKind::ToolRunning(String::new()),
+        LiveStatusKind::Focus(_) => LiveStatusKind::Thinking,
+        LiveStatusKind::StepProgress { done, total, .. } => LiveStatusKind::StepProgress {
+            done: *done,
+            total: *total,
+            title: String::new(),
+        },
+        other => other.clone(),
+    }
+}
+
+pub fn format_live_status(kind: &crate::telemetry::transcript::LiveStatusKind, lang: Lang) -> String {
+    use crate::telemetry::transcript::{LiveStatusKind, truncate_display_width};
+    match kind {
+        LiveStatusKind::None => String::new(),
+        LiveStatusKind::Thinking => match lang {
+            Lang::Zh => "思考中…".into(),
+            Lang::En => "Thinking…".into(),
+        },
+        LiveStatusKind::WaitingInput => match lang {
+            Lang::Zh => "等待确认".into(),
+            Lang::En => "Awaiting Input".into(),
+        },
+        LiveStatusKind::PlanExecuting => match lang {
+            Lang::Zh => "开始执行".into(),
+            Lang::En => "Executing…".into(),
+        },
+        LiveStatusKind::PlanReviewing => match lang {
+            Lang::Zh => "复核方案".into(),
+            Lang::En => "Reviewing…".into(),
+        },
+        LiveStatusKind::ToolReading(name) => match lang {
+            Lang::Zh if name.is_empty() => "阅读源码中".into(),
+            Lang::Zh => truncate_display_width(&format!("阅读 {name}"), 18),
+            Lang::En if name.is_empty() => "Reading code".into(),
+            Lang::En => truncate_display_width(&format!("Read {name}"), 18),
+        },
+        LiveStatusKind::ToolWriting { write, name } => match (lang, *write) {
+            (Lang::Zh, false) if name.is_empty() => "修改代码中".into(),
+            (Lang::Zh, true) if name.is_empty() => "写入文件中".into(),
+            (Lang::En, false) if name.is_empty() => "Editing code".into(),
+            (Lang::En, true) if name.is_empty() => "Writing file".into(),
+            (Lang::Zh, false) => truncate_display_width(&format!("修改 {name}"), 18),
+            (Lang::Zh, true) => truncate_display_width(&format!("写入 {name}"), 18),
+            (Lang::En, false) => truncate_display_width(&format!("Edit {name}"), 18),
+            (Lang::En, true) => truncate_display_width(&format!("Write {name}"), 18),
+        },
+        LiveStatusKind::ToolSearching => match lang {
+            Lang::Zh => "检索资料中".into(),
+            Lang::En => "Searching web".into(),
+        },
+        LiveStatusKind::ToolRunning(summary) => {
+            if summary.is_empty() {
+                match lang {
+                    Lang::Zh => "运行命令".into(),
+                    Lang::En => "Running cmd".into(),
+                }
+            } else {
+                truncate_display_width(&localize_live_status(summary, lang), 18)
+            }
+        }
+        LiveStatusKind::ToolDelegating => match lang {
+            Lang::Zh => "子任务协作".into(),
+            Lang::En => "Subagent…".into(),
+        },
+        LiveStatusKind::ToolDrawing => match lang {
+            Lang::Zh => "绘图生成中".into(),
+            Lang::En => "Generating art".into(),
+        },
+        LiveStatusKind::Focus(s) => truncate_display_width(s, 18),
+        LiveStatusKind::StepProgress { done, total, title } => {
+            if title.is_empty() {
+                match lang {
+                    Lang::Zh => format!("步骤 {done}/{total}"),
+                    Lang::En => format!("Step {done}/{total}"),
+                }
+            } else {
+                format!("{done}/{total} {}", truncate_display_width(title, 12))
+            }
+        }
+        LiveStatusKind::StepError => match lang {
+            Lang::Zh => "步骤出错".into(),
+            Lang::En => "Step Error".into(),
+        },
+        LiveStatusKind::CommandError => match lang {
+            Lang::Zh => "命令报错".into(),
+            Lang::En => "Cmd Error".into(),
+        },
     }
 }
 
@@ -148,13 +253,25 @@ pub fn hero_5h_fallback(lang: Lang) -> &'static str {
     }
 }
 
-pub fn hud_weekly_label(pct: Option<i32>, lang: Lang) -> String {
-    match (lang, pct) {
-        (Lang::Zh, Some(w)) => format!("周限 {w}%"),
-        (Lang::Zh, None) => "周限 —".into(),
-        (Lang::En, Some(w)) => format!("Wk {w}%"),
-        (Lang::En, None) => "Wk —".into(),
+pub fn hud_secondary_quota_label(label: &str, pct: Option<i32>, lang: Lang) -> String {
+    let tag = match (lang, label) {
+        (Lang::Zh, "Wk") => "周限",
+        (Lang::En, "Wk") => "Wk",
+        (_, "G5h") => "G 5h",
+        (_, "3P") => "3P 5h",
+        (Lang::Zh, "") => "周限",
+        (Lang::En, "") => "Wk",
+        (_, other) => other,
+    };
+    match pct {
+        Some(w) => format!("{tag} {w}%"),
+        None => format!("{tag} —"),
     }
+}
+
+#[allow(dead_code)]
+pub fn hud_weekly_label(pct: Option<i32>, lang: Lang) -> String {
+    hud_secondary_quota_label("Wk", pct, lang)
 }
 
 pub fn hud_active_sessions_badge(count: usize, lang: Lang) -> String {
@@ -203,6 +320,13 @@ pub fn hud_detail_sessions_label(lang: Lang) -> &'static str {
     match lang {
         Lang::Zh => "会话 活跃/今日",
         Lang::En => "Sess Act/Day",
+    }
+}
+
+pub fn hud_detail_5h_reset_label(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Zh => "5h 重置",
+        Lang::En => "5h Reset",
     }
 }
 
@@ -302,10 +426,13 @@ pub struct TrayStrings {
     pub hud_hover: &'static str,
     pub hud_hidden: &'static str,
     pub mute_bubbles: &'static str,
+    pub privacy_mode: &'static str,
+    pub click_through: &'static str,
     pub perch: &'static str,
     pub follow_active: &'static str,
     pub stay_put: &'static str,
     pub reset_corner: &'static str,
+    pub rescan_packs: &'static str,
     pub focus_agy: &'static str,
     pub sleep_wake: &'static str,
     pub refresh_quota: &'static str,
@@ -318,7 +445,7 @@ pub fn tray_strings(lang: Lang) -> TrayStrings {
     match lang {
         Lang::Zh => TrayStrings {
             pack_submenu: "切换角色包",
-            default_pack: "默认 (哈基米)",
+            default_pack: "默认角色包",
             pack_use_this: "切换到此角色包",
             pack_active_now: "当前已启用",
             outfit_auto: "装扮：自动 (节日/冬装)",
@@ -335,16 +462,19 @@ pub fn tray_strings(lang: Lang) -> TrayStrings {
             hud_hover: "悬停延时浮现",
             hud_hidden: "隐藏",
             mute_bubbles: "安静陪伴（静音气泡）",
+            privacy_mode: "隐私脱敏模式",
+            click_through: "临时鼠标穿透（10 分钟）",
             perch: "允许窗口吸附",
             follow_active: "跟随活跃窗口",
             stay_put: "待在原地（不乱跑）",
             reset_corner: "回到所在屏幕右下角",
+            rescan_packs: "重新扫描皮肤包",
             focus_agy: "唤起 Antigravity",
             sleep_wake: "休眠 / 唤醒",
             refresh_quota: "刷新配额 (agy)",
             hud_easter: "✨ 调试校准 HUD 彩蛋 (5h)",
             reload_dialogue: "重载吐槽词库",
-            quit: "退出哈基米桌宠",
+            quit: "退出桌面宠物",
         },
         Lang::En => TrayStrings {
             pack_submenu: "Character Pack",
@@ -365,10 +495,13 @@ pub fn tray_strings(lang: Lang) -> TrayStrings {
             hud_hover: "Reveal on Hover",
             hud_hidden: "Hidden",
             mute_bubbles: "Quiet Mode (Mute Bubbles)",
+            privacy_mode: "Privacy Mode (Hide Details)",
+            click_through: "Temp Click-Through (10m)",
             perch: "Window Perching",
             follow_active: "Follow Active Window",
             stay_put: "Stay Put (No Roam)",
             reset_corner: "Reset to Corner",
+            rescan_packs: "Rescan Character Packs",
             focus_agy: "Open Antigravity",
             sleep_wake: "Sleep / Wake",
             refresh_quota: "Refresh Quota (agy)",
@@ -401,6 +534,76 @@ pub fn fallback_focus_agy(found: bool, lang: Lang) -> &'static str {
         (Lang::Zh, false) => "桌面没找到正在运行的 Antigravity 窗口。",
         (Lang::En, true) => "Switched focus back to Antigravity.",
         (Lang::En, false) => "No running Antigravity window found.",
+    }
+}
+
+pub fn fallback_focus_agy_denied(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Zh => "找到了 Antigravity 窗口，但系统限制了前台切换。",
+        Lang::En => "Found Antigravity, but Windows blocked foreground focus.",
+    }
+}
+
+pub fn fallback_privacy_mode(enabled: bool, lang: Lang) -> &'static str {
+    match (lang, enabled) {
+        (Lang::Zh, true) => "已开启隐私脱敏模式，隐藏标题与命令详情。",
+        (Lang::Zh, false) => "已关闭隐私脱敏模式。",
+        (Lang::En, true) => "Privacy mode on — hiding titles and command details.",
+        (Lang::En, false) => "Privacy mode off.",
+    }
+}
+
+pub fn fallback_click_through(enabled: bool, lang: Lang) -> &'static str {
+    match (lang, enabled) {
+        (Lang::Zh, true) => "已开启临时鼠标穿透（10 分钟或托盘关闭）。",
+        (Lang::Zh, false) => "已关闭鼠标穿透。",
+        (Lang::En, true) => "Click-through on (10 min or toggle off in tray).",
+        (Lang::En, false) => "Click-through disabled.",
+    }
+}
+
+pub fn fallback_rescan_packs(count: usize, lang: Lang) -> String {
+    match lang {
+        Lang::Zh => format!("已重新扫描角色包（共 {count} 个）。"),
+        Lang::En => format!("Rescanned packs ({count} found)."),
+    }
+}
+
+pub fn fallback_hud_easter_egg(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Zh => "HUD 动画演示完成。",
+        Lang::En => "HUD animation test complete.",
+    }
+}
+
+pub fn fallback_critical_alert(event_kind: &str, lang: Lang) -> Option<&'static str> {
+    match (lang, event_kind) {
+        (Lang::Zh, "QuotaEmpty") => Some("当前模型配额已耗尽。"),
+        (Lang::En, "QuotaEmpty") => Some("Model quota is exhausted."),
+        (Lang::Zh, "QuotaCritical") => Some("配额所剩不多，注意节省。"),
+        (Lang::En, "QuotaCritical") => Some("Quota is critically low."),
+        (Lang::Zh, "QuotaLow") => Some("配额已低于 30%。"),
+        (Lang::En, "QuotaLow") => Some("Quota is below 30%."),
+        (Lang::Zh, "QuotaResetSoon") => Some("配额即将刷新。"),
+        (Lang::En, "QuotaResetSoon") => Some("Quota resets soon."),
+        (Lang::Zh, "WaitingUserInput") => Some("正在等你确认操作。"),
+        (Lang::En, "WaitingUserInput") => Some("Waiting for your input."),
+        (Lang::Zh, "StepError") => Some("刚刚的步骤出错了。"),
+        (Lang::En, "StepError") => Some("The last step ran into an error."),
+        (Lang::Zh, "StopError") => Some("刚刚执行出错停下来了，快来看看吧。"),
+        (Lang::En, "StopError") => Some("Run stopped with an error — please check."),
+        (Lang::Zh, "StopCanceled") => Some("已按你的操作停下来啦。"),
+        (Lang::En, "StopCanceled") => Some("Stopped as requested."),
+        (Lang::Zh, "TurnDoneBig" | "AgyTurnDone" | "Stop") => Some("这轮任务完成啦。"),
+        (Lang::En, "TurnDoneBig" | "AgyTurnDone" | "Stop") => Some("Turn completed."),
+        _ => None,
+    }
+}
+
+pub fn fallback_config_error(err: &str, lang: Lang) -> String {
+    match lang {
+        Lang::Zh => format!("配置异常：{err}"),
+        Lang::En => format!("Config warning: {err}"),
     }
 }
 
@@ -493,16 +696,16 @@ pub fn fallback_hud_mode(mode: crate::config::HudDisplayMode, lang: Lang) -> &'s
 
 pub fn fallback_mute_bubbles(muted: bool, lang: Lang) -> &'static str {
     match (lang, muted) {
-        (Lang::Zh, false) => "取消安静陪伴啦，本喵又能开口陪你唠嗑咯~",
-        (Lang::En, false) => "Quiet mode off — back to chatting with you~",
+        (Lang::Zh, false) => "已取消安静陪伴，继续为你播报。",
+        (Lang::En, false) => "Quiet mode off — back to chatting with you.",
         (_, true) => "",
     }
 }
 
 pub fn fallback_farewell(lang: Lang) -> &'static str {
     match lang {
-        Lang::Zh => "拜拜喵~ 下次写代码再叫我哦！",
-        Lang::En => "Bye-bye! Call me next time you code~",
+        Lang::Zh => "再见啦，下次写代码再叫我。",
+        Lang::En => "Bye-bye! Call me next time you code.",
     }
 }
 
@@ -533,5 +736,41 @@ mod tests {
         assert_eq!(localize_live_status("修改 main.rs", Lang::En), "Edit main.rs");
         assert_eq!(localize_live_status("步骤 3/7", Lang::En), "Step 3/7");
         assert_eq!(localize_live_status("Running tests", Lang::En), "Running tests");
+    }
+
+    #[test]
+    fn sanitize_live_status_and_secondary_quota_labels() {
+        use crate::telemetry::transcript::LiveStatusKind;
+        assert_eq!(
+            format_live_status(
+                &sanitize_live_status_kind(&LiveStatusKind::ToolReading("secret.rs".into())),
+                Lang::Zh
+            ),
+            "阅读源码中"
+        );
+        assert_eq!(
+            format_live_status(
+                &sanitize_live_status_kind(&LiveStatusKind::ToolWriting {
+                    write: false,
+                    name: "secret.rs".into()
+                }),
+                Lang::En
+            ),
+            "Editing code"
+        );
+        assert_eq!(
+            format_live_status(
+                &sanitize_live_status_kind(&LiveStatusKind::StepProgress {
+                    done: 3,
+                    total: 7,
+                    title: "Private step".into()
+                }),
+                Lang::Zh
+            ),
+            "步骤 3/7"
+        );
+        assert_eq!(hud_secondary_quota_label("G5h", Some(88), Lang::Zh), "G 5h 88%");
+        assert_eq!(hud_secondary_quota_label("3P", Some(50), Lang::En), "3P 5h 50%");
+        assert_eq!(hud_secondary_quota_label("Wk", None, Lang::Zh), "周限 —");
     }
 }

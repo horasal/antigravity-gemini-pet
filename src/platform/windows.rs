@@ -1,6 +1,6 @@
 use crate::platform::{
-    DesktopPlatform, IdlePlaySpot, IdlePlaySpotKind, PerchTarget, ScreenRect, SideEdge,
-    SidePerchTarget,
+    DesktopPlatform, FocusResult, IdlePlaySpot, IdlePlaySpotKind, PerchTarget, ScreenRect,
+    SideEdge, SidePerchTarget,
 };
 use std::ffi::c_void;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
@@ -18,10 +18,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetLayeredWindowAttributes,
     GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
     GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible,
-    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, SPI_GETWORKAREA, SW_RESTORE, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongW,
-    SetWindowPos, ShowWindow, SystemParametersInfoW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WindowFromPoint,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, SM_SWAPBUTTON, SPI_GETWORKAREA, SW_RESTORE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
+    SetWindowLongW, SetWindowPos, ShowWindow, SystemParametersInfoW, GetSystemMetrics,
+    WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WindowFromPoint,
 };
 use windows::core::{BOOL, PCWSTR, PWSTR};
 
@@ -283,8 +283,8 @@ impl DesktopPlatform for WindowsPlatform {
                 let mon = query_monitor_info((rect.left + rect.right) / 2, rect.top + 40)
                     .map(|mi| mi.rcWork.top)
                     .unwrap_or(0);
-                // Keep headroom above top of work area so head/ears remain visible
-                if rect.top < mon + (ctx.min_headroom / 3).max(60) {
+                // Exact headroom matching clamp_pos_with (min_headroom + 6) so landing never jumps down.
+                if rect.top < mon + ctx.min_headroom.max(1) + 6 {
                     return BOOL(1);
                 }
                 let x_inside = ctx.pet_x >= rect.left + 32 && ctx.pet_x <= rect.right - 32;
@@ -304,7 +304,7 @@ impl DesktopPlatform for WindowsPlatform {
             self_hwnd,
             pet_x: pet_screen_x,
             pet_y: pet_seat_y,
-            min_headroom: min_headroom_px,
+            min_headroom: min_headroom_px.max(1),
             found: None,
         };
         unsafe {
@@ -318,11 +318,13 @@ impl DesktopPlatform for WindowsPlatform {
         pet_screen_x: i32,
         pet_mid_y: i32,
         self_hwnd: isize,
+        min_side_margin_px: i32,
     ) -> Option<SidePerchTarget> {
         struct SearchCtx {
             self_hwnd: isize,
             pet_x: i32,
             pet_y: i32,
+            min_side_margin: i32,
             found: Option<SidePerchTarget>,
         }
 
@@ -343,7 +345,9 @@ impl DesktopPlatform for WindowsPlatform {
                 let (mon_left, mon_right) = mi
                     .map(|m| (m.rcWork.left, m.rcWork.right))
                     .unwrap_or((0, 1920));
-                if (ctx.pet_x - rect.left).abs() <= 56 && rect.left - mon_left >= 64 {
+                if (ctx.pet_x - rect.left).abs() <= 56
+                    && rect.left - mon_left >= ctx.min_side_margin
+                {
                     ctx.found = Some(SidePerchTarget {
                         hwnd_raw: raw,
                         rect,
@@ -351,7 +355,9 @@ impl DesktopPlatform for WindowsPlatform {
                     });
                     return BOOL(0);
                 }
-                if (ctx.pet_x - rect.right).abs() <= 56 && mon_right - rect.right >= 64 {
+                if (ctx.pet_x - rect.right).abs() <= 56
+                    && mon_right - rect.right >= ctx.min_side_margin
+                {
                     ctx.found = Some(SidePerchTarget {
                         hwnd_raw: raw,
                         rect,
@@ -367,6 +373,7 @@ impl DesktopPlatform for WindowsPlatform {
             self_hwnd,
             pet_x: pet_screen_x,
             pet_y: pet_mid_y,
+            min_side_margin: min_side_margin_px.max(1),
             found: None,
         };
         unsafe {
@@ -410,7 +417,7 @@ impl DesktopPlatform for WindowsPlatform {
             let mon_top = query_monitor_info((rect.left + rect.right) / 2, rect.top + 40)
                 .map(|mi| mi.rcWork.top)
                 .unwrap_or(0);
-            if rect.top < mon_top + (min_headroom_px * 3 / 4).max(120) {
+            if rect.top < mon_top + min_headroom_px.max(1) + 6 {
                 return None;
             }
             Some(PerchTarget {
@@ -427,6 +434,7 @@ impl DesktopPlatform for WindowsPlatform {
         self_hwnd: isize,
         include_windows: bool,
         min_headroom_px: i32,
+        min_side_margin_px: i32,
     ) -> Vec<IdlePlaySpot> {
         let (mon_rect, work_rect) = query_monitor_info(anchor_x, anchor_y)
             .map(|mi| {
@@ -451,13 +459,15 @@ impl DesktopPlatform for WindowsPlatform {
             });
 
         let mut spots = Vec::new();
-        let req_win_top = work_rect.top + (min_headroom_px * 3 / 4).max(120);
+        let req_win_top = work_rect.top + min_headroom_px.max(1) + 6;
+        let req_side_margin = min_side_margin_px.max(1);
 
         if include_windows {
             struct WinCtx {
                 self_hwnd: isize,
-                mon: ScreenRect,
+                work: ScreenRect,
                 min_top: i32,
+                min_side: i32,
                 found: Vec<IdlePlaySpot>,
             }
             unsafe extern "system" fn enum_play_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
@@ -470,15 +480,26 @@ impl DesktopPlatform for WindowsPlatform {
                     return BOOL(1);
                 }
                 if let Some(rect) = extended_bounds(hwnd) {
-                    if rect.width() < 240 || rect.height() < 120 || rect.top < ctx.min_top {
+                    if rect.width() < 240 || rect.height() < 120 {
                         return BOOL(1);
                     }
                     let mid_x = (rect.left + rect.right) / 2;
-                    if mid_x < ctx.mon.left || mid_x > ctx.mon.right {
+                    let mid_y = (rect.top + rect.bottom) / 2;
+                    if mid_x < ctx.work.left
+                        || mid_x > ctx.work.right
+                        || mid_y < ctx.work.top
+                        || mid_y > ctx.work.bottom
+                    {
+                        return BOOL(1);
+                    }
+                    let win_top_limit = query_monitor_info(mid_x, rect.top + 40)
+                        .map(|mi| mi.rcWork.top + (ctx.min_top - ctx.work.top))
+                        .unwrap_or(ctx.min_top);
+                    if rect.top < win_top_limit {
                         return BOOL(1);
                     }
                     let seat_x = (rect.left + (rect.width() * 3) / 4)
-                        .clamp(ctx.mon.left + 72, ctx.mon.right - 72);
+                        .clamp(ctx.work.left + 72, ctx.work.right - 72);
                     ctx.found.push(IdlePlaySpot {
                         kind: IdlePlaySpotKind::WindowTop(raw),
                         seat_x,
@@ -493,30 +514,38 @@ impl DesktopPlatform for WindowsPlatform {
                         if win_elem_count < 2 {
                             ctx.found.push(IdlePlaySpot {
                                 kind: IdlePlaySpotKind::WindowButtons(raw),
-                                seat_x: (rect.right - 92).clamp(ctx.mon.left + 72, ctx.mon.right - 72),
+                                seat_x: (rect.right - 92)
+                                    .clamp(ctx.work.left + 72, ctx.work.right - 72),
                                 seat_y: rect.top,
                             });
                             ctx.found.push(IdlePlaySpot {
                                 kind: IdlePlaySpotKind::WindowTitle(raw),
-                                seat_x: (rect.left + 116).clamp(ctx.mon.left + 72, ctx.mon.right - 72),
+                                seat_x: (rect.left + 116)
+                                    .clamp(ctx.work.left + 72, ctx.work.right - 72),
                                 seat_y: rect.top,
                             });
                         }
                     }
                     if rect.height() >= 260 {
                         let mid_y = (rect.top + rect.bottom) / 2;
-                        if rect.left - ctx.mon.left >= 72 {
+                        if rect.left - ctx.work.left >= ctx.min_side {
                             ctx.found.push(IdlePlaySpot {
                                 kind: IdlePlaySpotKind::WindowSide(raw, SideEdge::Left),
                                 seat_x: rect.left,
-                                seat_y: mid_y.clamp(rect.top + 110, (rect.bottom - 110).max(rect.top + 110)),
+                                seat_y: mid_y.clamp(
+                                    rect.top + 110,
+                                    (rect.bottom - 110).max(rect.top + 110),
+                                ),
                             });
                         }
-                        if ctx.mon.right - rect.right >= 72 {
+                        if ctx.work.right - rect.right >= ctx.min_side {
                             ctx.found.push(IdlePlaySpot {
                                 kind: IdlePlaySpotKind::WindowSide(raw, SideEdge::Right),
                                 seat_x: rect.right,
-                                seat_y: mid_y.clamp(rect.top + 110, (rect.bottom - 110).max(rect.top + 110)),
+                                seat_y: mid_y.clamp(
+                                    rect.top + 110,
+                                    (rect.bottom - 110).max(rect.top + 110),
+                                ),
                             });
                         }
                     }
@@ -526,8 +555,9 @@ impl DesktopPlatform for WindowsPlatform {
 
             let mut wctx = WinCtx {
                 self_hwnd,
-                mon: mon_rect,
+                work: work_rect,
                 min_top: req_win_top,
+                min_side: req_side_margin,
                 found: Vec::new(),
             };
             unsafe {
@@ -636,41 +666,99 @@ impl DesktopPlatform for WindowsPlatform {
         spots
     }
 
-    fn focus_antigravity(&self) -> bool {
+    fn focus_antigravity(&self) -> FocusResult {
         struct FocusCtx {
+            self_pid: u32,
+            best_tier: u8,
+            best_iconic: bool,
             target: Option<HWND>,
         }
 
         unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
             let ctx = unsafe { &mut *(lparam.0 as *mut FocusCtx) };
             unsafe {
-                if !IsWindowVisible(hwnd).as_bool() {
+                if !IsWindowVisible(hwnd).as_bool() || is_cloaked(hwnd) {
+                    return BOOL(1);
+                }
+                let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+                if (ex_style & WS_EX_TOOLWINDOW.0) != 0 {
+                    return BOOL(1);
+                }
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                if pid == ctx.self_pid {
                     return BOOL(1);
                 }
             }
             let title = window_title(hwnd).to_ascii_lowercase();
-            let proc_name = window_process_name(hwnd).to_ascii_lowercase();
-            if (title.contains("antigravity") || proc_name.contains("antigravity"))
-                && !title.contains("gemini-chan")
-            {
+            if title.contains("gemini-chan") {
+                return BOOL(1);
+            }
+            let proc_path = window_process_name(hwnd);
+            let proc_base = std::path::Path::new(&proc_path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let is_browser = matches!(
+                proc_base.as_str(),
+                "chrome.exe" | "msedge.exe" | "firefox.exe" | "brave.exe" | "opera.exe" | "vivaldi.exe"
+            );
+            let tier = if proc_base == "antigravity.exe" || proc_base.starts_with("antigravity") {
+                1u8
+            } else if !is_browser && (title == "antigravity" || title.ends_with("- antigravity")) {
+                2u8
+            } else {
+                return BOOL(1);
+            };
+            let iconic = unsafe { IsIconic(hwnd).as_bool() };
+            let better = match ctx.target {
+                None => true,
+                Some(_) => tier < ctx.best_tier || (tier == ctx.best_tier && ctx.best_iconic && !iconic),
+            };
+            if better {
+                ctx.best_tier = tier;
+                ctx.best_iconic = iconic;
                 ctx.target = Some(hwnd);
-                return BOOL(0);
             }
             BOOL(1)
         }
 
-        let mut ctx = FocusCtx { target: None };
+        let self_pid = unsafe { windows::Win32::System::Threading::GetCurrentProcessId() };
+        let mut ctx = FocusCtx {
+            self_pid,
+            best_tier: u8::MAX,
+            best_iconic: true,
+            target: None,
+        };
         unsafe {
             let _ = EnumWindows(Some(enum_cb), LPARAM((&mut ctx as *mut FocusCtx) as isize));
             if let Some(hwnd) = ctx.target {
                 if IsIconic(hwnd).as_bool() {
                     let _ = ShowWindow(hwnd, SW_RESTORE);
                 }
-                let _ = SetForegroundWindow(hwnd);
-                return true;
+                if SetForegroundWindow(hwnd).as_bool() {
+                    return FocusResult::Focused;
+                }
+                return FocusResult::FoundButDenied;
             }
         }
-        false
+        FocusResult::NotFound
+    }
+
+    fn is_primary_mouse_down(&self) -> bool {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetAsyncKeyState(vkey: i32) -> i16;
+        }
+        unsafe {
+            let vk = if GetSystemMetrics(SM_SWAPBUTTON) != 0 {
+                0x02
+            } else {
+                0x01
+            };
+            (GetAsyncKeyState(vk) as u16 & 0x8000) != 0
+        }
     }
 }
 
@@ -825,6 +913,19 @@ fn query_monitor_info(x: i32, y: i32) -> Option<MONITORINFO> {
     }
 }
 
+fn is_cloaked(hwnd: HWND) -> bool {
+    unsafe {
+        let mut cloaked: u32 = 0;
+        let _ = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            (&mut cloaked as *mut u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+        cloaked != 0
+    }
+}
+
 fn is_candidate_window(hwnd: HWND) -> bool {
     unsafe {
         if !IsWindow(Some(hwnd)).as_bool()
@@ -833,14 +934,7 @@ fn is_candidate_window(hwnd: HWND) -> bool {
         {
             return false;
         }
-        let mut cloaked: u32 = 0;
-        let _ = DwmGetWindowAttribute(
-            hwnd,
-            DWMWA_CLOAKED,
-            (&mut cloaked as *mut u32).cast(),
-            std::mem::size_of::<u32>() as u32,
-        );
-        if cloaked != 0 {
+        if is_cloaked(hwnd) {
             return false;
         }
         let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);

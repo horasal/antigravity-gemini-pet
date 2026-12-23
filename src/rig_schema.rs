@@ -40,6 +40,28 @@ impl PackManifest {
             .filter(|s| !s.trim().is_empty())
             .or(self.dialogue.as_deref())
     }
+
+    pub fn dialogue_candidates(&self, lang: Lang) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut push_unique = |rel: &str| {
+            let trimmed = rel.trim();
+            if !trimmed.is_empty() && !out.iter().any(|x| x == trimmed) {
+                out.push(trimmed.to_string());
+            }
+        };
+        if let Some(p) = self.dialogue_i18n.get(lang.code()) {
+            push_unique(p);
+        }
+        if let Some(d) = self.dialogue.as_deref() {
+            push_unique(d);
+        }
+        let mut keys: Vec<_> = self.dialogue_i18n.keys().collect();
+        keys.sort();
+        for k in keys {
+            push_unique(&self.dialogue_i18n[k]);
+        }
+        out
+    }
 }
 
 fn default_rig_rel() -> String {
@@ -54,6 +76,7 @@ fn default_icon_rel() -> String {
 pub struct PackEntry {
     pub manifest: PackManifest,
     pub dir: PathBuf,
+    #[allow(dead_code)]
     pub is_zip: bool,
 }
 
@@ -61,6 +84,22 @@ pub fn load_pack_manifest(source: &PackSource) -> Result<PackManifest, String> {
     let raw = source.read_to_string("pack.toml")?;
     toml::from_str::<PackManifest>(&raw)
         .map_err(|e| format!("parse pack.toml in {}: {e}", source.path().display()))
+}
+
+pub fn resolve_rig_rel(source: &PackSource, manifest: Option<&PackManifest>) -> String {
+    if let Some(m) = manifest {
+        let trimmed = m.rig.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    if let Ok(m) = load_pack_manifest(source) {
+        let trimmed = m.rig.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    "rig.toml".to_string()
 }
 
 #[cfg(test)]
@@ -520,5 +559,21 @@ mod tests {
             ui: None,
         };
         assert!(synthetic_winter.has_winter_outfit());
+    }
+
+    #[test]
+    fn resolve_rig_rel_respects_custom_manifest_rig() {
+        let zip_bytes = crate::pack_source::build_test_zip(&[
+            (
+                "pack.toml",
+                b"id = \"custom\"\nname = \"C\"\nauthor = \"A\"\nversion = \"1\"\nrig = \"rigs/alt.toml\"\nicon = \"icon.png\"\n",
+                8,
+            ),
+            ("rigs/alt.toml", b"version = 2\n", 8),
+            ("rig.toml", b"version = 1\n", 8),
+        ]);
+        let src = PackSource::from_zip_bytes(PathBuf::from("custom.zip"), zip_bytes).unwrap();
+        let manifest = load_pack_manifest(&src).unwrap();
+        assert_eq!(resolve_rig_rel(&src, Some(&manifest)), "rigs/alt.toml");
     }
 }

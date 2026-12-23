@@ -36,8 +36,8 @@ pub enum OutfitSetting {
 #[serde(default)]
 pub struct AppConfig {
     pub language: LangSetting,
-    /// Legacy global outfit field kept only for backwards-compatible deserialization.
-    #[serde(default, skip_serializing)]
+    /// Legacy global outfit field kept for backwards-compatible deserialization and preserved until migrated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outfit: Option<OutfitSetting>,
     /// Per-pack outfit preference (only used by packs declaring outfit variants).
     #[serde(default)]
@@ -51,6 +51,8 @@ pub struct AppConfig {
     pub autonomous_idle_play: bool,
     pub pet_scale: f32,
     pub mute_bubbles: bool,
+    #[serde(default)]
+    pub privacy_mode: bool,
     pub autostart_daemon_on_hook: bool,
     pub active_pack: String,
     pub dialogue_path: Option<PathBuf>,
@@ -72,6 +74,7 @@ impl Default for AppConfig {
             autonomous_idle_play: true,
             pet_scale: 1.0,
             mute_bubbles: false,
+            privacy_mode: false,
             autostart_daemon_on_hook: false,
             active_pack: "gemini-chibi".into(),
             dialogue_path: None,
@@ -87,21 +90,92 @@ impl AppConfig {
         base.join("gemini-chan").join("config.toml")
     }
 
-    pub fn load_or_default() -> Self {
-        let path = Self::config_path();
-        match fs::read_to_string(&path) {
-            Ok(text) => toml::from_str(&text).unwrap_or_default(),
-            Err(_) => Self::default(),
+    fn backup_unreadable_config(path: &Path) -> Result<PathBuf, String> {
+        let mut bak = path.with_extension("toml.bak");
+        if bak.exists() {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            bak = path.with_extension(format!("toml.{stamp}.bak"));
+            let mut idx = 1u32;
+            while bak.exists() && idx < 100 {
+                bak = path.with_extension(format!("toml.{stamp}.{idx}.bak"));
+                idx += 1;
+            }
+        }
+        fs::copy(path, &bak).map_err(|e| format!("backup {} -> {}: {e}", path.display(), bak.display()))?;
+        Ok(bak)
+    }
+
+    pub fn load_checked_from(path: &Path) -> (Self, Option<String>) {
+        match fs::read_to_string(path) {
+            Ok(text) => match toml::from_str::<Self>(&text) {
+                Ok(cfg) => (cfg, None),
+                Err(err) => {
+                    let mut msg = format!("parse config {}: {err}", path.display());
+                    match Self::backup_unreadable_config(path) {
+                        Ok(bak) => {
+                            tracing::warn!("{msg}; backed up to {} and using defaults", bak.display());
+                        }
+                        Err(be) => {
+                            tracing::warn!("{msg}; {be}");
+                            msg.push_str(&format!(" ({be})"));
+                        }
+                    }
+                    (Self::default(), Some(msg))
+                }
+            },
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => (Self::default(), None),
+            Err(err) => {
+                let mut msg = format!("read config {}: {err}", path.display());
+                if path.is_file() {
+                    match Self::backup_unreadable_config(path) {
+                        Ok(bak) => {
+                            tracing::warn!("{msg}; backed up to {} and using defaults", bak.display());
+                        }
+                        Err(be) => {
+                            tracing::warn!("{msg}; {be}");
+                            msg.push_str(&format!(" ({be})"));
+                        }
+                    }
+                } else {
+                    tracing::warn!("{msg}; using defaults");
+                }
+                (Self::default(), Some(msg))
+            }
         }
     }
 
-    pub fn save(&self) -> Result<(), String> {
-        let path = Self::config_path();
-        if let Some(parent) = path.parent() {
+    pub fn load_checked() -> (Self, Option<String>) {
+        Self::load_checked_from(&Self::config_path())
+    }
+
+    pub fn load_or_default() -> Self {
+        Self::load_checked().0
+    }
+
+    pub fn save_to(&self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent).map_err(|e| format!("create config dir: {e}"))?;
         }
         let body = toml::to_string_pretty(self).map_err(|e| format!("serialize config: {e}"))?;
-        fs::write(&path, body).map_err(|e| format!("write config: {e}"))
+        let mut tmp_os = path.as_os_str().to_os_string();
+        tmp_os.push(".tmp");
+        let tmp_path = PathBuf::from(tmp_os);
+        if let Err(e) = fs::write(&tmp_path, body) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!("write temp config {}: {e}", tmp_path.display()));
+        }
+        if let Err(e) = fs::rename(&tmp_path, path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!("finalize config {}: {e}", path.display()));
+        }
+        Ok(())
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        self.save_to(&Self::config_path())
     }
 
     pub fn resolve_packs_dir(&self) -> PathBuf {
@@ -154,11 +228,11 @@ impl AppConfig {
         }
         for dir in search_dirs {
             let zip_cand = dir.join(format!("{}.zip", self.active_pack));
-            if zip_cand.is_file() {
+            if zip_cand.is_file() && crate::pack_source::PackSource::open(&zip_cand).is_ok() {
                 return Some(zip_cand);
             }
             let dir_cand = dir.join(&self.active_pack);
-            if dir_cand.is_dir() {
+            if dir_cand.is_dir() && crate::pack_source::PackSource::open(&dir_cand).is_ok() {
                 return Some(dir_cand);
             }
         }
@@ -343,5 +417,51 @@ mod tests {
         let saved = toml::to_string_pretty(&cfg).unwrap();
         let reloaded: AppConfig = toml::from_str(&saved).unwrap();
         assert_eq!(reloaded.resolved_hud_mode(), HudDisplayMode::Hover);
+    }
+
+    #[test]
+    fn corrupt_config_backs_up_and_warns_while_legacy_outfit_persists() {
+        let dir = std::env::temp_dir().join(format!(
+            "gemini_chan_cfg_corrupt_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let cfg_path = dir.join("config.toml");
+        fs::write(&cfg_path, "not valid = [ toml").unwrap();
+
+        let (cfg, warn) = AppConfig::load_checked_from(&cfg_path);
+        assert!(warn.is_some(), "corrupt TOML must return warning");
+        assert_eq!(cfg.active_pack, AppConfig::default().active_pack);
+        assert!(dir.join("config.toml.bak").is_file(), "must back up corrupt config");
+
+        // Second corrupt config when config.toml.bak already exists must create a distinct timestamped backup
+        fs::write(&cfg_path, [0xFFu8, 0xFEu8, 0x00u8]).unwrap();
+        let (_, warn2) = AppConfig::load_checked_from(&cfg_path);
+        assert!(warn2.is_some(), "non-UTF-8 config must return warning");
+        let bak_count = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".bak"))
+            .count();
+        assert!(bak_count >= 2, "must preserve existing .bak and create a new backup for non-UTF-8 file");
+
+        let legacy: AppConfig = toml::from_str("outfit = \"winter\"\n").unwrap();
+        let saved_path = dir.join("legacy.toml");
+        legacy.save_to(&saved_path).unwrap();
+        let reloaded = AppConfig::load_checked_from(&saved_path).0;
+        assert_eq!(reloaded.outfit, Some(OutfitSetting::Winter));
+
+        // Corrupt ZIP in search dir must be skipped by resolve_pack_in_dirs
+        let pack_dir = dir.join("packs");
+        fs::create_dir_all(&pack_dir).unwrap();
+        fs::write(pack_dir.join("bad-pack.zip"), b"not a real zip").unwrap();
+        let bad_cfg = AppConfig {
+            active_pack: "bad-pack".into(),
+            ..AppConfig::default()
+        };
+        assert!(bad_cfg.resolve_pack_in_dirs(std::slice::from_ref(&pack_dir)).is_none());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

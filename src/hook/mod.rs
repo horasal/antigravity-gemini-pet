@@ -82,6 +82,8 @@ pub struct HookPayload {
     pub hook_event_name: String,
     #[serde(rename = "conversationId", default)]
     pub conversation_id: String,
+    #[serde(rename = "rootConversationId", default)]
+    pub root_conversation_id: Option<String>,
     #[serde(rename = "workspacePaths", default)]
     pub workspace_paths: Vec<String>,
     #[serde(rename = "transcriptPath", default)]
@@ -117,6 +119,22 @@ pub struct HookPayload {
 impl HookPayload {
     pub fn kind(&self) -> HookEventKind {
         HookEventKind::from_name(&self.hook_event_name)
+    }
+
+    pub fn is_subagent(&self) -> bool {
+        self.root_conversation_id
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|root| !root.is_empty() && root != self.conversation_id.trim())
+    }
+
+    pub fn effective_session_id(&self) -> &str {
+        if let Some(root) = self.root_conversation_id.as_deref().map(str::trim) {
+            if !root.is_empty() {
+                return root;
+            }
+        }
+        self.conversation_id.trim()
     }
 
     pub fn parse_json(raw: &str) -> Result<Self, serde_json::Error> {

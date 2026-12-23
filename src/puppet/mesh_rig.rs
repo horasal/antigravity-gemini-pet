@@ -1095,6 +1095,7 @@ fn gesture_duration(name: &'static str) -> f32 {
         "pop" => 0.30,
         "drift" => 5.20,
         "flop" => 0.90,
+        "leave" => 1.25,
         "talk" => 0.34,
         _ => 0.40,
     }
@@ -1196,6 +1197,14 @@ fn apply_gesture(g: &ActiveGesture, t: f32, a: &mut PoseParams) {
             a.squash -= 0.07 * e;
             a.ahoge += 0.45 * e;
             a.head += 0.08 * e;
+        }
+        "leave" => {
+            let e = hump(p);
+            let wave = (p * PI * 4.0).sin();
+            a.rot += wave * 0.05 * (1.0 - p * 0.3);
+            a.ear_r += 0.22 * wave * e;
+            a.tail_amp += 0.38 * e;
+            a.bob -= 14.0 * e;
         }
         "talk" => {
             a.nod += 2.2 * hump(p);
@@ -1328,7 +1337,7 @@ impl MeshRigController {
         mesh_assets: &mut MeshRigAssets,
         pet_scale: f32,
     ) {
-        let dt = dt.clamp(0.001, 0.15);
+        let dt = dt.clamp(0.001, 1.0);
         self.time += dt;
 
         if self.override_state.is_some() {
@@ -1344,6 +1353,8 @@ impl MeshRigController {
             "bye".into()
         } else if posture == PetPosture::Dragged {
             "dragged".into()
+        } else if activity == PetActivity::Sleeping {
+            "sleeping".into()
         } else if posture == PetPosture::SidePeekLeft {
             if input.side_peek_cursor_near {
                 "side_peek_left_found"
@@ -1358,12 +1369,10 @@ impl MeshRigController {
                 "side_peek_right"
             }
             .into()
-        } else if input.quota_mood == "empty" && !matches!(activity, PetActivity::Sleeping) {
+        } else if input.quota_mood == "empty" {
             "exhausted".into()
         } else if input.is_sulking {
             "sulk".into()
-        } else if activity == PetActivity::Sleeping {
-            "sleeping".into()
         } else if input.active_sessions >= 3 && activity == PetActivity::Working {
             "swamped".into()
         } else if input.active_sessions == 2 && activity == PetActivity::Working {
@@ -1382,8 +1391,6 @@ impl MeshRigController {
                 _ => "thinking",
             }
             .into()
-        } else if input.subagent_count > 0 {
-            "delegating".into()
         } else if input.reset_soon {
             "resetSoon".into()
         } else if input.quota_mood == "critical" {
@@ -1396,11 +1403,24 @@ impl MeshRigController {
             "idle".into()
         };
 
-        let active_name = self
-            .override_state
-            .as_deref()
-            .unwrap_or(self.base_state.as_str())
-            .to_string();
+        let allow_override = match self.base_state.as_str() {
+            "bye"
+            | "sleeping"
+            | "side_peek_left"
+            | "side_peek_left_found"
+            | "side_peek_right"
+            | "side_peek_right_found" => false,
+            "dragged" => self.override_state.as_deref() == Some("dizzy"),
+            _ => true,
+        };
+        let active_name = if allow_override {
+            self.override_state
+                .as_deref()
+                .unwrap_or(self.base_state.as_str())
+                .to_string()
+        } else {
+            self.base_state.clone()
+        };
         let sb = state_behavior(&active_name);
 
         if self.last_state != active_name {
@@ -1763,9 +1783,9 @@ impl MeshRigController {
             }
         }
 
-        // Floating miniature subagent clones (up to 4) when subagents are active
+        // Floating miniature subagent clones (up to 4) only while actively working
         let clones = input.subagent_count.min(4);
-        if clones > 0 && activity != PetActivity::Sleeping && input.quota_mood != "empty" {
+        if clones > 0 && activity == PetActivity::Working && input.quota_mood != "empty" {
             if let Some(clone_key) = mesh_assets.ensure_clone_texture(input.outfit_winter) {
                 for idx in 0..clones {
                     let side = if idx % 2 == 0 { -1.0f32 } else { 1.0f32 };
@@ -2196,6 +2216,40 @@ target_height = 180.0
             ctrl.update(0.05, posture, PetActivity::Idle, [0.0, 0.0], 0.0, &peek_input, &mut assets, 1.0);
             assert_eq!(ctrl.current_key.as_deref(), Some(expected_pose));
         }
+
+        // High-priority postures ignore normal overrides; dragged still allows dizzy; leave animates cleanly
+        ctrl.override_state("petted", 3.0, None);
+        for (posture, activity, input_ov, expected) in [
+            (PetPosture::SidePeekLeft, PetActivity::Idle, MeshBehaviorInput::default(), "side_peek_left"),
+            (PetPosture::CornerRest, PetActivity::Sleeping, MeshBehaviorInput::default(), "sleeping"),
+            (
+                PetPosture::Grounded,
+                PetActivity::Idle,
+                MeshBehaviorInput {
+                    farewell_progress: Some(0.5),
+                    ..Default::default()
+                },
+                "bye",
+            ),
+            (PetPosture::Dragged, PetActivity::Idle, MeshBehaviorInput::default(), "dragged"),
+        ] {
+            ctrl.update(0.02, posture, activity, [0.0, 0.0], 0.0, &input_ov, &mut assets, 1.0);
+            assert_eq!(ctrl.last_state, expected);
+        }
+        ctrl.override_state("dizzy", 2.0, None);
+        ctrl.update(0.02, PetPosture::Dragged, PetActivity::Idle, [0.0, 0.0], 0.0, &MeshBehaviorInput::default(), &mut assets, 1.0);
+        assert_eq!(ctrl.last_state, "dizzy");
+        let mut leave_params = PoseParams::default();
+        apply_gesture(
+            &ActiveGesture {
+                name: "leave",
+                elapsed: 0.3,
+                duration: gesture_duration("leave"),
+            },
+            0.3,
+            &mut leave_params,
+        );
+        assert!(leave_params.tail_amp > 0.0 && leave_params.rot.is_finite());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -301,13 +301,26 @@ pub fn write_dir_to_zip(src_dir: &Path, zip_path: &Path) -> Result<usize, String
     if !src_dir.is_dir() {
         return Err(format!("source pack dir does not exist: {}", src_dir.display()));
     }
-    if let Some(parent) = zip_path.parent() {
+    if let Some(parent) = zip_path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)
             .map_err(|e| format!("create zip parent dir {}: {e}", parent.display()))?;
     }
 
+    let mut tmp_os = zip_path.as_os_str().to_os_string();
+    tmp_os.push(".tmp");
+    let tmp_path = PathBuf::from(tmp_os);
+
+    let canonical_zip = fs::canonicalize(zip_path).ok();
+    let canonical_tmp = fs::canonicalize(&tmp_path).ok();
+    let exclusions = [
+        zip_path.to_path_buf(),
+        tmp_path.clone(),
+        canonical_zip.unwrap_or_else(|| zip_path.to_path_buf()),
+        canonical_tmp.unwrap_or_else(|| tmp_path.clone()),
+    ];
+
     let mut files = Vec::new();
-    collect_pack_files(src_dir, Path::new(""), &mut files)?;
+    collect_pack_files(src_dir, Path::new(""), &exclusions, &mut files)?;
     files.sort();
 
     struct PendingCdRecord {
@@ -319,129 +332,132 @@ pub fn write_dir_to_zip(src_dir: &Path, zip_path: &Path) -> Result<usize, String
         local_header_offset: u32,
     }
 
-    let tmp_path = zip_path.with_extension("zip.tmp");
-    let mut out = File::create(&tmp_path)
-        .map_err(|e| format!("create temp zip {}: {e}", tmp_path.display()))?;
-    let mut offset: u64 = 0;
-    let mut cd_records = Vec::with_capacity(files.len());
+    let write_res = (|| -> Result<usize, String> {
+        let mut out = File::create(&tmp_path)
+            .map_err(|e| format!("create temp zip {}: {e}", tmp_path.display()))?;
+        let mut offset: u64 = 0;
+        let mut cd_records = Vec::with_capacity(files.len());
 
-    // Fixed reproducible DOS time/date (2025-01-01 00:00:00)
-    const DOS_TIME: u16 = 0;
-    const DOS_DATE: u16 = (45 << 9) | (1 << 5) | 1;
-    const UTF8_FLAG: u16 = 0x0800;
+        // Fixed reproducible DOS time/date (2025-01-01 00:00:00)
+        const DOS_TIME: u16 = 0;
+        const DOS_DATE: u16 = (45 << 9) | (1 << 5) | 1;
+        const UTF8_FLAG: u16 = 0x0800;
 
-    for rel in &files {
-        let full = src_dir.join(rel);
-        let raw = fs::read(&full).map_err(|e| format!("read {}: {e}", full.display()))?;
-        let raw_len = u32::try_from(raw.len())
-            .map_err(|_| format!("file too large for zip32: {}", full.display()))?;
-        let crc = crc32fast::hash(&raw);
+        for rel in &files {
+            let full = src_dir.join(rel);
+            let raw = fs::read(&full).map_err(|e| format!("read {}: {e}", full.display()))?;
+            let raw_len = u32::try_from(raw.len())
+                .map_err(|_| format!("file too large for zip32: {}", full.display()))?;
+            let crc = crc32fast::hash(&raw);
 
-        let use_store = should_store_extension(rel);
-        let (method, payload): (u16, Vec<u8>) = if use_store {
-            (0, raw)
-        } else {
-            let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
-            enc.write_all(&raw)
-                .map_err(|e| format!("deflate {}: {e}", full.display()))?;
-            let compressed = enc
-                .finish()
-                .map_err(|e| format!("finish deflate {}: {e}", full.display()))?;
-            if compressed.len() < raw.len() {
-                (8, compressed)
-            } else {
+            let use_store = should_store_extension(rel);
+            let (method, payload): (u16, Vec<u8>) = if use_store {
                 (0, raw)
-            }
-        };
+            } else {
+                let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
+                enc.write_all(&raw)
+                    .map_err(|e| format!("deflate {}: {e}", full.display()))?;
+                let compressed = enc
+                    .finish()
+                    .map_err(|e| format!("finish deflate {}: {e}", full.display()))?;
+                if compressed.len() < raw.len() {
+                    (8, compressed)
+                } else {
+                    (0, raw)
+                }
+            };
 
-        let comp_len = u32::try_from(payload.len())
-            .map_err(|_| format!("compressed file too large for zip32: {}", full.display()))?;
-        let local_offset = u32::try_from(offset)
-            .map_err(|_| "zip archive exceeds 4 GiB zip32 limit".to_string())?;
-        let name_bytes = rel.as_bytes().to_vec();
-        let name_len = u16::try_from(name_bytes.len())
-            .map_err(|_| format!("zip entry path too long: {rel}"))?;
+            let comp_len = u32::try_from(payload.len())
+                .map_err(|_| format!("compressed file too large for zip32: {}", full.display()))?;
+            let local_offset = u32::try_from(offset)
+                .map_err(|_| "zip archive exceeds 4 GiB zip32 limit".to_string())?;
+            let name_bytes = rel.as_bytes().to_vec();
+            let name_len = u16::try_from(name_bytes.len())
+                .map_err(|_| format!("zip entry path too long: {rel}"))?;
 
-        let mut lfh = [0u8; 30];
-        lfh[0..4].copy_from_slice(&0x0403_4b50u32.to_le_bytes());
-        lfh[4..6].copy_from_slice(&20u16.to_le_bytes());
-        lfh[6..8].copy_from_slice(&UTF8_FLAG.to_le_bytes());
-        lfh[8..10].copy_from_slice(&method.to_le_bytes());
-        lfh[10..12].copy_from_slice(&DOS_TIME.to_le_bytes());
-        lfh[12..14].copy_from_slice(&DOS_DATE.to_le_bytes());
-        lfh[14..18].copy_from_slice(&crc.to_le_bytes());
-        lfh[18..22].copy_from_slice(&comp_len.to_le_bytes());
-        lfh[22..26].copy_from_slice(&raw_len.to_le_bytes());
-        lfh[26..28].copy_from_slice(&name_len.to_le_bytes());
-        lfh[28..30].copy_from_slice(&0u16.to_le_bytes());
+            let mut lfh = [0u8; 30];
+            lfh[0..4].copy_from_slice(&0x0403_4b50u32.to_le_bytes());
+            lfh[4..6].copy_from_slice(&20u16.to_le_bytes());
+            lfh[6..8].copy_from_slice(&UTF8_FLAG.to_le_bytes());
+            lfh[8..10].copy_from_slice(&method.to_le_bytes());
+            lfh[10..12].copy_from_slice(&DOS_TIME.to_le_bytes());
+            lfh[12..14].copy_from_slice(&DOS_DATE.to_le_bytes());
+            lfh[14..18].copy_from_slice(&crc.to_le_bytes());
+            lfh[18..22].copy_from_slice(&comp_len.to_le_bytes());
+            lfh[22..26].copy_from_slice(&raw_len.to_le_bytes());
+            lfh[26..28].copy_from_slice(&name_len.to_le_bytes());
+            lfh[28..30].copy_from_slice(&0u16.to_le_bytes());
 
-        out.write_all(&lfh)
-            .and_then(|_| out.write_all(&name_bytes))
-            .and_then(|_| out.write_all(&payload))
-            .map_err(|e| format!("write zip entry {rel}: {e}"))?;
-        offset += lfh.len() as u64 + name_bytes.len() as u64 + payload.len() as u64;
+            out.write_all(&lfh)
+                .and_then(|_| out.write_all(&name_bytes))
+                .and_then(|_| out.write_all(&payload))
+                .map_err(|e| format!("write zip entry {rel}: {e}"))?;
+            offset += lfh.len() as u64 + name_bytes.len() as u64 + payload.len() as u64;
 
-        cd_records.push(PendingCdRecord {
-            name_bytes,
-            method,
-            crc32: crc,
-            compressed_size: comp_len,
-            uncompressed_size: raw_len,
-            local_header_offset: local_offset,
-        });
+            cd_records.push(PendingCdRecord {
+                name_bytes,
+                method,
+                crc32: crc,
+                compressed_size: comp_len,
+                uncompressed_size: raw_len,
+                local_header_offset: local_offset,
+            });
+        }
+
+        let cd_offset = u32::try_from(offset)
+            .map_err(|_| "zip central directory offset exceeds 4 GiB".to_string())?;
+        let mut cd_size: u64 = 0;
+
+        for rec in &cd_records {
+            let name_len = rec.name_bytes.len() as u16;
+            let mut cdh = [0u8; 46];
+            cdh[0..4].copy_from_slice(&0x0201_4b50u32.to_le_bytes());
+            cdh[4..6].copy_from_slice(&20u16.to_le_bytes());
+            cdh[6..8].copy_from_slice(&20u16.to_le_bytes());
+            cdh[8..10].copy_from_slice(&UTF8_FLAG.to_le_bytes());
+            cdh[10..12].copy_from_slice(&rec.method.to_le_bytes());
+            cdh[12..14].copy_from_slice(&DOS_TIME.to_le_bytes());
+            cdh[14..16].copy_from_slice(&DOS_DATE.to_le_bytes());
+            cdh[16..20].copy_from_slice(&rec.crc32.to_le_bytes());
+            cdh[20..24].copy_from_slice(&rec.compressed_size.to_le_bytes());
+            cdh[24..28].copy_from_slice(&rec.uncompressed_size.to_le_bytes());
+            cdh[28..30].copy_from_slice(&name_len.to_le_bytes());
+            // external attrs: regular file (0)
+            cdh[42..46].copy_from_slice(&rec.local_header_offset.to_le_bytes());
+
+            out.write_all(&cdh)
+                .and_then(|_| out.write_all(&rec.name_bytes))
+                .map_err(|e| format!("write zip central directory: {e}"))?;
+            cd_size += cdh.len() as u64 + rec.name_bytes.len() as u64;
+        }
+
+        let cd_size_u32 = u32::try_from(cd_size)
+            .map_err(|_| "zip central directory size exceeds 4 GiB".to_string())?;
+        let count_u16 = u16::try_from(cd_records.len())
+            .map_err(|_| "zip entry count exceeds 65535 limit".to_string())?;
+
+        let mut eocd = [0u8; 22];
+        eocd[0..4].copy_from_slice(&0x0605_4b50u32.to_le_bytes());
+        eocd[8..10].copy_from_slice(&count_u16.to_le_bytes());
+        eocd[10..12].copy_from_slice(&count_u16.to_le_bytes());
+        eocd[12..16].copy_from_slice(&cd_size_u32.to_le_bytes());
+        eocd[16..20].copy_from_slice(&cd_offset.to_le_bytes());
+
+        out.write_all(&eocd)
+            .and_then(|_| out.flush())
+            .map_err(|e| format!("write zip EOCD: {e}"))?;
+        drop(out);
+
+        fs::rename(&tmp_path, zip_path)
+            .map_err(|e| format!("finalize zip {}: {e}", zip_path.display()))?;
+
+        Ok(cd_records.len())
+    })();
+
+    if write_res.is_err() {
+        let _ = fs::remove_file(&tmp_path);
     }
-
-    let cd_offset = u32::try_from(offset)
-        .map_err(|_| "zip central directory offset exceeds 4 GiB".to_string())?;
-    let mut cd_size: u64 = 0;
-
-    for rec in &cd_records {
-        let name_len = rec.name_bytes.len() as u16;
-        let mut cdh = [0u8; 46];
-        cdh[0..4].copy_from_slice(&0x0201_4b50u32.to_le_bytes());
-        cdh[4..6].copy_from_slice(&20u16.to_le_bytes());
-        cdh[6..8].copy_from_slice(&20u16.to_le_bytes());
-        cdh[8..10].copy_from_slice(&UTF8_FLAG.to_le_bytes());
-        cdh[10..12].copy_from_slice(&rec.method.to_le_bytes());
-        cdh[12..14].copy_from_slice(&DOS_TIME.to_le_bytes());
-        cdh[14..16].copy_from_slice(&DOS_DATE.to_le_bytes());
-        cdh[16..20].copy_from_slice(&rec.crc32.to_le_bytes());
-        cdh[20..24].copy_from_slice(&rec.compressed_size.to_le_bytes());
-        cdh[24..28].copy_from_slice(&rec.uncompressed_size.to_le_bytes());
-        cdh[28..30].copy_from_slice(&name_len.to_le_bytes());
-        // external attrs: regular file (0)
-        cdh[42..46].copy_from_slice(&rec.local_header_offset.to_le_bytes());
-
-        out.write_all(&cdh)
-            .and_then(|_| out.write_all(&rec.name_bytes))
-            .map_err(|e| format!("write zip central directory: {e}"))?;
-        cd_size += cdh.len() as u64 + rec.name_bytes.len() as u64;
-    }
-
-    let cd_size_u32 = u32::try_from(cd_size)
-        .map_err(|_| "zip central directory size exceeds 4 GiB".to_string())?;
-    let count_u16 = u16::try_from(cd_records.len())
-        .map_err(|_| "zip entry count exceeds 65535 limit".to_string())?;
-
-    let mut eocd = [0u8; 22];
-    eocd[0..4].copy_from_slice(&0x0605_4b50u32.to_le_bytes());
-    eocd[8..10].copy_from_slice(&count_u16.to_le_bytes());
-    eocd[10..12].copy_from_slice(&count_u16.to_le_bytes());
-    eocd[12..16].copy_from_slice(&cd_size_u32.to_le_bytes());
-    eocd[16..20].copy_from_slice(&cd_offset.to_le_bytes());
-
-    out.write_all(&eocd)
-        .and_then(|_| out.flush())
-        .map_err(|e| format!("write zip EOCD: {e}"))?;
-    drop(out);
-
-    if zip_path.exists() {
-        let _ = fs::remove_file(zip_path);
-    }
-    fs::rename(&tmp_path, zip_path)
-        .map_err(|e| format!("finalize zip {}: {e}", zip_path.display()))?;
-
-    Ok(cd_records.len())
+    write_res
 }
 
 fn should_store_extension(rel: &str) -> bool {
@@ -452,7 +468,12 @@ fn should_store_extension(rel: &str) -> bool {
         || lower.ends_with(".webp")
 }
 
-fn collect_pack_files(root: &Path, prefix: &Path, out: &mut Vec<String>) -> Result<(), String> {
+fn collect_pack_files(
+    root: &Path,
+    prefix: &Path,
+    exclusions: &[PathBuf],
+    out: &mut Vec<String>,
+) -> Result<(), String> {
     let dir = root.join(prefix);
     let entries = fs::read_dir(&dir)
         .map_err(|e| format!("read dir {}: {e}", dir.display()))?;
@@ -469,9 +490,29 @@ fn collect_pack_files(root: &Path, prefix: &Path, out: &mut Vec<String>) -> Resu
         };
         let path = entry.path();
         if path.is_dir() {
-            collect_pack_files(root, &rel_path, out)?;
+            collect_pack_files(root, &rel_path, exclusions, out)?;
         } else if path.is_file() {
-            if name_str.starts_with("preview_") && name_str.ends_with(".png") {
+            let lower = name_str.to_ascii_lowercase();
+            if (name_str.starts_with("preview_") && lower.ends_with(".png"))
+                || lower.ends_with(".zip.tmp")
+                || lower.ends_with(".tmp")
+            {
+                continue;
+            }
+            let canon = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+            if exclusions.iter().any(|ex| {
+                if ex == &path || ex == &canon {
+                    return true;
+                }
+                #[cfg(windows)]
+                {
+                    let ex_s = ex.to_string_lossy();
+                    return ex_s.eq_ignore_ascii_case(&path.to_string_lossy())
+                        || ex_s.eq_ignore_ascii_case(&canon.to_string_lossy());
+                }
+                #[cfg(not(windows))]
+                false
+            }) {
                 continue;
             }
             let rel_fwd = rel_path.to_string_lossy().replace('\\', "/");
@@ -804,5 +845,32 @@ mod tests {
         let zip_bytes = build_test_zip(&[("../evil.txt", b"boom", 0)]);
         let err = ZipIndex::from_bytes(zip_bytes).unwrap_err();
         assert!(err.contains("traversal"), "expected traversal error, got: {err}");
+    }
+
+    #[test]
+    fn write_dir_to_zip_inside_src_dir_skips_self_and_tmp_and_replaces() {
+        let dir = temp_dir("self_target");
+        fs::write(
+            dir.join("pack.toml"),
+            "id = \"self\"\nname = \"S\"\nauthor = \"A\"\nversion = \"1\"\nrig = \"rig.toml\"\nicon = \"icon.png\"\n",
+        )
+        .unwrap();
+        fs::write(dir.join("rig.toml"), "version = 1\n").unwrap();
+        fs::write(dir.join("stale.tmp"), "ignore").unwrap();
+        fs::write(dir.join("old.zip.tmp"), "ignore").unwrap();
+        let zip_path = dir.join("self.zip");
+        fs::write(&zip_path, b"old bytes").unwrap();
+
+        let count = write_dir_to_zip(&dir, &zip_path).unwrap();
+        assert_eq!(count, 2, "must exclude self.zip and *.tmp files");
+
+        let src = PackSource::open(&zip_path).unwrap();
+        assert!(src.exists("pack.toml"));
+        assert!(src.exists("rig.toml"));
+        assert!(!src.exists("self.zip"));
+        assert!(!src.exists("stale.tmp"));
+        assert!(!src.exists("old.zip.tmp"));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

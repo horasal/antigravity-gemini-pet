@@ -606,7 +606,7 @@ urgency = 6
 cooldown_secs = 0.0
 weight = 1.0
 entry = "entry_stay_put_off"
-expression = "poised"
+expression = "calm"
 bypass_budget = true
 predicates = [
   { key = "event_kind", op = "eq", value = "StayPutOff" },

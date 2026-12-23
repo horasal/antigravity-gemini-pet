@@ -5,8 +5,11 @@ use crate::i18n::{
 use crate::pack_source::PackSource;
 use crate::puppet::{PET_ANCHOR_X, PET_SEAT_Y, WINDOW_H, WINDOW_W};
 use crate::rig_schema::{UiAssetsConfig, UiThemeConfig};
-use crate::telemetry::quota::QuotaStatus;
-use crate::telemetry::transcript::{TranscriptMetrics, truncate_display_width};
+use crate::telemetry::quota::{
+    QuotaStatus, format_hud_reset_fallback, format_hud_reset_from,
+};
+use crate::telemetry::transcript::{LiveStatusKind, TranscriptMetrics, truncate_display_width};
+use chrono::Utc;
 use cosmic_text::{
     Attrs, Buffer, Color as CtColor, Family, FontSystem, Metrics, Shaping, SwashCache, Wrap, fontdb,
 };
@@ -131,6 +134,9 @@ impl ResolvedUiTheme {
 
 pub fn parse_hex_rgba(hex: &str) -> Option<[u8; 4]> {
     let s = hex.trim().strip_prefix('#')?;
+    if !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
     match s.len() {
         6 => {
             let r = u8::from_str_radix(&s[0..2], 16).ok()?;
@@ -289,8 +295,9 @@ pub fn compute_ui_layout(
     };
 
     let (hud_x, hud_y) = if let Some(out_side) = side_peek_outside {
-        let eye_y = ((PET_SEAT_Y - hud_h - 10.0) + hud_offset[1])
-            .clamp(124.0, (WINDOW_H as f32 - hud_h - 6.0).max(8.0));
+        let max_eye_y = (WINDOW_H as f32 - hud_h - 6.0).max(8.0);
+        let min_eye_y = 12.0f32.min(max_eye_y);
+        let eye_y = ((PET_SEAT_Y - hud_h - 10.0) + hud_offset[1]).clamp(min_eye_y, max_eye_y);
         let tucked_y = (WINDOW_H as f32 - hud_h - 6.0).max(8.0);
         match out_side {
             UiSide::Right => {
@@ -345,7 +352,9 @@ pub fn compute_ui_layout(
             (candidate_x(alt_side) + hud_offset[0])
                 .clamp(local_mon_left, (local_mon_right - hud_w).max(local_mon_left))
         };
-        let hy = ((PET_SEAT_Y - hud_h - 10.0) + hud_offset[1]).max(138.0);
+        let max_y = (WINDOW_H as f32 - hud_h - 6.0).max(8.0);
+        let min_y = 12.0f32.min(max_y);
+        let hy = ((PET_SEAT_Y - hud_h - 10.0) + hud_offset[1]).clamp(min_y, max_y);
         (hx, hy)
     };
     let hud_rect = RectF {
@@ -411,6 +420,57 @@ pub struct CachedPixmap {
     pub version: u64,
 }
 
+struct BubbleFrameCache {
+    full_text: String,
+    side: UiSide,
+    logical_w: f32,
+    logical_h: f32,
+    base_pixmap: Pixmap,
+    buffer: Buffer,
+    pad_left: f32,
+    pad_top: f32,
+    y_shift: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct HudCacheKey {
+    lang: Lang,
+    privacy_mode: bool,
+    has_ctx: bool,
+    ctx_known: bool,
+    has_quota: bool,
+    model_short: String,
+    thinking_effort: String,
+    live_status_kind: LiveStatusKind,
+    live_status_fallback: String,
+    total_prompt_tokens: u64,
+    total_input_tokens: u64,
+    total_output_tokens: u64,
+    input_tokens: u64,
+    ctx_pct_i32: i32,
+    cache_hit_i32: i32,
+    session_title: String,
+    turn_count: u32,
+    tool_calls_count: u32,
+    is_running: bool,
+    active_sessions: usize,
+    today_sessions: usize,
+    primary_pct_i32: Option<i32>,
+    primary_label: &'static str,
+    primary_is_3p: bool,
+    secondary_label: &'static str,
+    secondary_pct_i32: Option<i32>,
+    reset_label: String,
+    secondary_reset_label: String,
+    five_h_reset_label: String,
+    weekly_reset_label: String,
+    gemini_5h_i32: Option<i32>,
+    gemini_weekly_i32: Option<i32>,
+    tp_5h_i32: Option<i32>,
+    tp_weekly_i32: Option<i32>,
+    expanded: bool,
+}
+
 struct LoadedUiSkin {
     bubble_frame: Option<RgbaImage>,
     hud_frame: Option<RgbaImage>,
@@ -432,19 +492,42 @@ impl LoadedUiSkin {
             let r = rel?;
             pack.load_rgba_image(r).ok()
         };
+        let prescale = |img: Option<RgbaImage>, px: u32| -> Option<RgbaImage> {
+            img.map(|im| {
+                if im.width() == px && im.height() == px {
+                    im
+                } else {
+                    imageops::resize(&im, px, px, image::imageops::FilterType::Lanczos3)
+                }
+            })
+        };
+        let menu_px = (20.0 * UI_SCALE).round() as u32;
+        let status_px = (16.0 * UI_SCALE).round() as u32;
         Self {
             bubble_frame: load_opt(cfg.map(|c| c.bubble_frame.as_str())),
             hud_frame: load_opt(cfg.map(|c| c.hud_frame.as_str())),
             menu_frame: load_opt(cfg.map(|c| c.menu_frame.as_str())),
-            icon_stay: load_opt(cfg.and_then(|c| c.icon_stay.as_deref()))
-                .or_else(|| pack.load_rgba_image("ui/icon_stay.png").ok()),
-            icon_agy: load_opt(cfg.map(|c| c.icon_agy.as_str())),
-            icon_hud: load_opt(cfg.map(|c| c.icon_hud.as_str())),
-            icon_sleep: load_opt(cfg.map(|c| c.icon_sleep.as_str())),
+            icon_stay: prescale(
+                load_opt(cfg.and_then(|c| c.icon_stay.as_deref()))
+                    .or_else(|| pack.load_rgba_image("ui/icon_stay.png").ok()),
+                menu_px,
+            ),
+            icon_agy: prescale(load_opt(cfg.map(|c| c.icon_agy.as_str())), menu_px),
+            icon_hud: prescale(load_opt(cfg.map(|c| c.icon_hud.as_str())), menu_px),
+            icon_sleep: prescale(load_opt(cfg.map(|c| c.icon_sleep.as_str())), menu_px),
             badge_effort_frame: load_opt(cfg.and_then(|c| c.badge_effort_frame.as_deref())),
-            status_working: load_opt(cfg.and_then(|c| c.status_working.as_deref())),
-            status_done: load_opt(cfg.and_then(|c| c.status_done.as_deref())),
-            status_wait: load_opt(cfg.and_then(|c| c.status_wait.as_deref())),
+            status_working: prescale(
+                load_opt(cfg.and_then(|c| c.status_working.as_deref())),
+                status_px,
+            ),
+            status_done: prescale(
+                load_opt(cfg.and_then(|c| c.status_done.as_deref())),
+                status_px,
+            ),
+            status_wait: prescale(
+                load_opt(cfg.and_then(|c| c.status_wait.as_deref())),
+                status_px,
+            ),
             theme: ResolvedUiTheme::from_config(cfg.and_then(|c| c.theme.as_ref())),
         }
     }
@@ -456,10 +539,11 @@ pub struct OverlayUiRasterizer {
     skin: LoadedUiSkin,
     lang: Lang,
     last_bubble_key: (String, usize, UiSide),
+    bubble_frame_cache: Option<BubbleFrameCache>,
     bubble_cache: Option<CachedPixmap>,
     last_menu_key: (Option<QuickAction>, bool, HudDisplayMode, bool),
     menu_cache: Option<CachedPixmap>,
-    last_hud_key: String,
+    last_hud_key: Option<HudCacheKey>,
     hud_cache: Option<CachedPixmap>,
     last_perch_hint_key: Option<(bool, bool)>,
     perch_hint_cache: Option<CachedPixmap>,
@@ -488,10 +572,11 @@ impl OverlayUiRasterizer {
             skin,
             lang,
             last_bubble_key: (String::new(), 0, UiSide::Right),
+            bubble_frame_cache: None,
             bubble_cache: None,
             last_menu_key: (None, false, HudDisplayMode::Always, false),
             menu_cache: None,
-            last_hud_key: String::new(),
+            last_hud_key: None,
             hud_cache: None,
             last_perch_hint_key: None,
             perch_hint_cache: None,
@@ -502,45 +587,99 @@ impl OverlayUiRasterizer {
     pub fn set_lang(&mut self, lang: Lang) {
         if self.lang != lang {
             self.lang = lang;
+            self.bubble_frame_cache = None;
             self.bubble_cache = None;
             self.menu_cache = None;
             self.hud_cache = None;
+            self.last_hud_key = None;
             self.perch_hint_cache = None;
         }
     }
 
     pub fn reload_skin(&mut self, pack: &PackSource, ui_cfg: Option<&UiAssetsConfig>) {
         self.skin = LoadedUiSkin::load(pack, ui_cfg);
+        self.bubble_frame_cache = None;
         self.bubble_cache = None;
         self.menu_cache = None;
         self.hud_cache = None;
+        self.last_hud_key = None;
     }
 
     pub fn theme(&self) -> &ResolvedUiTheme {
         &self.skin.theme
     }
 
+    pub fn menu_cell_rect(menu_rect: RectF, col: usize, row: usize) -> RectF {
+        let pad = 12.0;
+        let gap = 6.0;
+        let cell_w = (menu_rect.w - pad * 2.0 - gap) * 0.5;
+        let cell_h = (menu_rect.h - pad * 2.0 - gap * 2.0) / 3.0;
+        RectF {
+            x: menu_rect.x + pad + (col as f32) * (cell_w + gap),
+            y: menu_rect.y + pad + (row as f32) * (cell_h + gap),
+            w: cell_w.max(0.0),
+            h: cell_h.max(0.0),
+        }
+    }
+
     pub fn menu_hit_test(menu_rect: RectF, px: f32, py: f32) -> Option<QuickAction> {
-        if !menu_rect.contains(px, py) {
-            return None;
+        let actions = [
+            (0, 0, QuickAction::ToggleStayPut),
+            (1, 0, QuickAction::FocusAgy),
+            (0, 1, QuickAction::ToggleRings),
+            (1, 1, QuickAction::ToggleSleep),
+            (0, 2, QuickAction::SaySomething),
+            (1, 2, QuickAction::QuitApp),
+        ];
+        for (col, row, act) in actions {
+            if Self::menu_cell_rect(menu_rect, col, row).contains(px, py) {
+                return Some(act);
+            }
         }
-        let col = if px < menu_rect.x + menu_rect.w * 0.5 {
-            0
-        } else {
-            1
+        None
+    }
+
+    /// Truncates text cleanly with "…" if it exceeds the bubble's maximum visible line count (4 lines).
+    pub fn fit_bubble_text(&mut self, text: &str) -> String {
+        let trimmed = text.trim();
+        let font_size = 13.8;
+        let line_h = 19.5;
+        let max_w = 188.0;
+        let max_lines = 4usize;
+
+        let count_lines = |fs: &mut FontSystem, s: &str| -> usize {
+            let mut buffer = Buffer::new(fs, Metrics::new(font_size * UI_SCALE, line_h * UI_SCALE));
+            buffer.set_size(fs, Some(max_w * UI_SCALE), None);
+            buffer.set_wrap(fs, Wrap::WordOrGlyph);
+            let attrs = Attrs::new().family(Family::SansSerif);
+            buffer.set_text(fs, s, attrs, Shaping::Advanced);
+            buffer.shape_until_scroll(fs, false);
+            buffer.layout_runs().count()
         };
-        let row = (((py - menu_rect.y) / menu_rect.h.max(1.0)) * 3.0)
-            .floor()
-            .clamp(0.0, 2.0) as i32;
-        match (col, row) {
-            (0, 0) => Some(QuickAction::ToggleStayPut),
-            (1, 0) => Some(QuickAction::FocusAgy),
-            (0, 1) => Some(QuickAction::ToggleRings),
-            (1, 1) => Some(QuickAction::ToggleSleep),
-            (0, 2) => Some(QuickAction::SaySomething),
-            (1, 2) => Some(QuickAction::QuitApp),
-            _ => None,
+
+        if count_lines(&mut self.font_system, trimmed) <= max_lines {
+            return trimmed.to_string();
         }
+        let chars: Vec<char> = trimmed.chars().collect();
+        let mut lo = 0usize;
+        let mut hi = chars.len();
+        let mut best = String::from("…");
+        while lo <= hi {
+            let mid = (lo + hi) / 2;
+            let mut cand: String = chars[..mid].iter().collect();
+            let cand_trim = cand.trim_end().to_string();
+            cand = format!("{cand_trim}…");
+            if count_lines(&mut self.font_system, &cand) <= max_lines {
+                best = cand;
+                lo = mid + 1;
+            } else {
+                if mid == 0 {
+                    break;
+                }
+                hi = mid - 1;
+            }
+        }
+        best
     }
 
     pub fn prepare_bubble_typed(&mut self, full_text: &str, visible_text: &str, side: UiSide) {
@@ -592,41 +731,166 @@ impl OverlayUiRasterizer {
         self.menu_cache.as_ref()
     }
 
-    pub fn prepare_hud(
+    pub fn prepare_hud_with_privacy(
         &mut self,
         metrics: &TranscriptMetrics,
         quota: &QuotaStatus,
         expanded: bool,
+        privacy_mode: bool,
     ) {
-        if !metrics.has_data && !quota.available {
+        let show_status = metrics.is_running
+            || metrics.live_status_kind != LiveStatusKind::None
+            || (!privacy_mode && !metrics.session_title.is_empty());
+        if !metrics.has_data && !quota.available && !show_status {
             self.hud_cache = None;
-            self.last_hud_key.clear();
+            self.last_hud_key = None;
             return;
         }
-        let key = format!(
-            "{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{:?}:{:?}:{:?}:{:?}:{:?}:{expanded}",
-            self.lang.code(),
-            metrics.has_data,
-            metrics.model_short,
-            metrics.thinking_effort,
-            metrics.live_status,
-            metrics.total_prompt_tokens,
-            metrics.total_output_tokens,
-            metrics.session_title,
-            metrics.turn_count,
-            metrics.tool_calls_count,
-            metrics.is_running,
-            metrics.active_sessions,
-            metrics.today_sessions,
-            quota.gemini_5h.map(|v| (v * 100.0).round() as i32),
-            quota.gemini_5h_reset,
-            quota.gemini_weekly.map(|v| (v * 100.0).round() as i32),
-            quota.gemini_weekly_reset,
-            quota.third_party_5h.map(|v| (v * 100.0).round() as i32),
-        );
-        if self.hud_cache.is_none() || self.last_hud_key != key {
-            self.last_hud_key = key;
-            let (pm, logical_w, logical_h) = self.rasterize_hud(metrics, quota, expanded);
+        let now_utc = Utc::now();
+        let primary = quota.resolve_primary(&metrics.model_family);
+        let primary_is_3p = primary.map(|p| p.is_third_party).unwrap_or(false);
+        let reset_label = primary
+            .map(|p| {
+                p.reset_at
+                    .map(|dt| format_hud_reset_from(dt, now_utc, self.lang))
+                    .or_else(|| {
+                        if !p.is_third_party && p.window_label == "5h" {
+                            quota
+                                .gemini_5h_reset
+                                .as_deref()
+                                .map(|s| format_hud_reset_fallback(s, self.lang))
+                        } else if !p.is_third_party && p.window_label == "Wk" {
+                            quota
+                                .gemini_weekly_reset
+                                .as_deref()
+                                .map(|s| format_hud_reset_fallback(s, self.lang))
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default();
+        let secondary_reset_label = primary
+            .map(|p| {
+                p.secondary_reset_at
+                    .map(|dt| format_hud_reset_from(dt, now_utc, self.lang))
+                    .or_else(|| {
+                        if !p.is_third_party && p.secondary_label == "Wk" {
+                            quota
+                                .gemini_weekly_reset
+                                .as_deref()
+                                .map(|s| format_hud_reset_fallback(s, self.lang))
+                        } else if p.secondary_label == "G5h" {
+                            quota
+                                .gemini_5h_reset
+                                .as_deref()
+                                .map(|s| format_hud_reset_fallback(s, self.lang))
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default();
+        let five_h_reset_label = if primary_is_3p {
+            quota
+                .third_party_5h_reset_at
+                .map(|dt| format_hud_reset_from(dt, now_utc, self.lang))
+                .unwrap_or_default()
+        } else {
+            quota
+                .gemini_5h_reset_at
+                .map(|dt| format_hud_reset_from(dt, now_utc, self.lang))
+                .or_else(|| {
+                    quota
+                        .gemini_5h_reset
+                        .as_deref()
+                        .map(|s| format_hud_reset_fallback(s, self.lang))
+                })
+                .unwrap_or_default()
+        };
+        let weekly_reset_label = if primary_is_3p {
+            quota
+                .third_party_weekly_reset_at
+                .map(|dt| format_hud_reset_from(dt, now_utc, self.lang))
+                .unwrap_or_default()
+        } else {
+            quota
+                .gemini_weekly_reset_at
+                .map(|dt| format_hud_reset_from(dt, now_utc, self.lang))
+                .or_else(|| {
+                    quota
+                        .gemini_weekly_reset
+                        .as_deref()
+                        .map(|s| format_hud_reset_fallback(s, self.lang))
+                })
+                .unwrap_or_default()
+        };
+        let key = HudCacheKey {
+            lang: self.lang,
+            privacy_mode,
+            has_ctx: metrics.has_data,
+            ctx_known: metrics.ctx_known,
+            has_quota: quota.available && primary.is_some(),
+            model_short: metrics.model_short.clone(),
+            thinking_effort: metrics.thinking_effort.clone(),
+            live_status_kind: metrics.live_status_kind.clone(),
+            live_status_fallback: if privacy_mode {
+                if metrics.live_status.is_empty() {
+                    String::new()
+                } else {
+                    "1".into()
+                }
+            } else {
+                metrics.live_status.clone()
+            },
+            total_prompt_tokens: metrics.total_prompt_tokens,
+            total_input_tokens: metrics.total_input_tokens,
+            total_output_tokens: metrics.total_output_tokens,
+            input_tokens: metrics.input_tokens,
+            ctx_pct_i32: (metrics.ctx_pct * 100.0).round() as i32,
+            cache_hit_i32: (metrics.cache_hit_pct * 100.0).round() as i32,
+            session_title: if privacy_mode {
+                String::new()
+            } else {
+                metrics.session_title.clone()
+            },
+            turn_count: metrics.turn_count,
+            tool_calls_count: metrics.tool_calls_count,
+            is_running: metrics.is_running,
+            active_sessions: metrics.active_sessions,
+            today_sessions: metrics.today_sessions,
+            primary_pct_i32: primary.map(|p| (p.pct * 100.0).round() as i32),
+            primary_label: primary.map(|p| p.window_label).unwrap_or(""),
+            primary_is_3p,
+            secondary_label: primary.map(|p| p.secondary_label).unwrap_or(""),
+            secondary_pct_i32: primary
+                .and_then(|p| p.secondary_pct)
+                .map(|v| (v * 100.0).round() as i32),
+            reset_label: reset_label.clone(),
+            secondary_reset_label: secondary_reset_label.clone(),
+            five_h_reset_label: five_h_reset_label.clone(),
+            weekly_reset_label: weekly_reset_label.clone(),
+            gemini_5h_i32: quota.gemini_5h.map(|v| (v * 100.0).round() as i32),
+            gemini_weekly_i32: quota.gemini_weekly.map(|v| (v * 100.0).round() as i32),
+            tp_5h_i32: quota.third_party_5h.map(|v| (v * 100.0).round() as i32),
+            tp_weekly_i32: quota.third_party_weekly.map(|v| (v * 100.0).round() as i32),
+            expanded,
+        };
+        if self.hud_cache.is_none() || self.last_hud_key.as_ref() != Some(&key) {
+            self.last_hud_key = Some(key);
+            let (pm, logical_w, logical_h) = self.rasterize_hud(
+                metrics,
+                quota,
+                expanded,
+                privacy_mode,
+                primary,
+                &reset_label,
+                &secondary_reset_label,
+                &five_h_reset_label,
+                &weekly_reset_label,
+            );
             self.version_counter += 1;
             self.hud_cache = Some(CachedPixmap {
                 width: pm.width(),
@@ -691,93 +955,184 @@ impl OverlayUiRasterizer {
         visible_text: &str,
         side: UiSide,
     ) -> (Pixmap, f32, f32) {
-        let font_size = 13.8;
-        let line_h = 19.5;
-        let pad_left = 20.0;
-        let pad_right = 28.0;
-        let pad_top = 15.0;
-        // Measure full text so bubble dimensions never jump during typewriter reveal
-        let (tw, th) = self.measure_text(full_text, 188.0, font_size, line_h);
-        let w_log = (tw + pad_left + pad_right).clamp(144.0, 248.0).ceil();
-        let body_h_log = (th + pad_top + 14.0).clamp(50.0, 122.0).ceil();
-        let h_log = body_h_log + 10.0;
+        let needs_rebuild = match &self.bubble_frame_cache {
+            Some(c) => c.full_text != full_text || c.side != side,
+            None => true,
+        };
+        if needs_rebuild {
+            let font_size = 13.8;
+            let line_h = 19.5;
+            let pad_left = 20.0;
+            let pad_right = 28.0;
+            let pad_top = 15.0;
+            let (tw, th) = self.measure_text(full_text, 188.0, font_size, line_h);
+            let w_log = (tw + pad_left + pad_right).clamp(144.0, 248.0).ceil();
+            let body_h_log = (th + pad_top + 14.0).clamp(50.0, 122.0).ceil();
+            let h_log = body_h_log + 10.0;
 
-        let pw = (w_log * UI_SCALE).round() as u32;
-        let ph = (h_log * UI_SCALE).round() as u32;
-        let body_hp = (body_h_log * UI_SCALE).round() as u32;
-        let mut pm = Pixmap::new(pw, ph).unwrap();
+            let pw = (w_log * UI_SCALE).round() as u32;
+            let ph = (h_log * UI_SCALE).round() as u32;
+            let body_hp = (body_h_log * UI_SCALE).round() as u32;
+            let mut base_pm = Pixmap::new(pw, ph).unwrap();
 
-        if let Some(frame) = &self.skin.bubble_frame {
-            blit_nine_slice(&mut pm, frame, 0, 0, pw, body_hp, 0.34, 0.36, 0.34, 0.34, 0.94);
-        } else {
-            let mut pb = PathBuilder::new();
-            push_round_rect(
-                &mut pb,
-                2.0 * UI_SCALE,
-                2.0 * UI_SCALE,
-                (w_log - 4.0) * UI_SCALE,
-                (body_h_log - 4.0) * UI_SCALE,
-                14.0 * UI_SCALE,
-            );
-            if let Some(path) = pb.finish() {
+            if let Some(frame) = &self.skin.bubble_frame {
+                blit_nine_slice(&mut base_pm, frame, 0, 0, pw, body_hp, 0.34, 0.36, 0.34, 0.34, 0.94);
+            } else {
+                let mut pb = PathBuilder::new();
+                push_round_rect(
+                    &mut pb,
+                    2.0 * UI_SCALE,
+                    2.0 * UI_SCALE,
+                    (w_log - 4.0) * UI_SCALE,
+                    (body_h_log - 4.0) * UI_SCALE,
+                    14.0 * UI_SCALE,
+                );
+                if let Some(path) = pb.finish() {
+                    let mut fill = Paint::default();
+                    fill.set_color(Color::from_rgba8(250, 246, 255, 244));
+                    fill.anti_alias = true;
+                    base_pm.fill_path(&path, &fill, FillRule::Winding, Transform::identity(), None);
+                    let mut border = Paint::default();
+                    border.set_color(Color::from_rgba8(58, 46, 98, 235));
+                    border.anti_alias = true;
+                    let mut st = Stroke::default();
+                    st.width = 2.0 * UI_SCALE;
+                    base_pm.stroke_path(&path, &border, &st, Transform::identity(), None);
+                }
+            }
+
+            let tail_base_x = match side {
+                UiSide::Right => 26.0,
+                UiSide::Left => w_log - 26.0,
+            };
+            let tail_tip_x = match side {
+                UiSide::Right => 14.0,
+                UiSide::Left => w_log - 14.0,
+            };
+            let mut tpb = PathBuilder::new();
+            tpb.move_to((tail_base_x - 6.0) * UI_SCALE, (body_h_log - 5.0) * UI_SCALE);
+            tpb.line_to(tail_tip_x * UI_SCALE, (body_h_log + 7.0) * UI_SCALE);
+            tpb.line_to((tail_base_x + 7.0) * UI_SCALE, (body_h_log - 5.0) * UI_SCALE);
+            tpb.close();
+            if let Some(tp) = tpb.finish() {
+                let theme = self.skin.theme;
                 let mut fill = Paint::default();
-                fill.set_color(Color::from_rgba8(250, 246, 255, 244));
+                fill.set_color(ResolvedUiTheme::skia(theme.bubble_tail_fill));
                 fill.anti_alias = true;
-                pm.fill_path(&path, &fill, FillRule::Winding, Transform::identity(), None);
-                let mut border = Paint::default();
-                border.set_color(Color::from_rgba8(58, 46, 98, 235));
-                border.anti_alias = true;
+                base_pm.fill_path(&tp, &fill, FillRule::Winding, Transform::identity(), None);
+                let mut stroke_p = Paint::default();
+                stroke_p.set_color(ResolvedUiTheme::skia(theme.bubble_tail_border));
+                stroke_p.anti_alias = true;
                 let mut st = Stroke::default();
-                st.width = 2.0 * UI_SCALE;
-                pm.stroke_path(&path, &border, &st, Transform::identity(), None);
+                st.width = 1.6 * UI_SCALE;
+                base_pm.stroke_path(&tp, &stroke_p, &st, Transform::identity(), None);
+            }
+
+            let box_w = w_log - pad_left - pad_right;
+            let box_h = body_h_log - pad_top - 10.0;
+            let sx = pad_left * UI_SCALE;
+            let sy = pad_top * UI_SCALE;
+            let sw = box_w * UI_SCALE;
+            let sh = box_h * UI_SCALE;
+            let fs = font_size * UI_SCALE;
+            let lh = line_h * UI_SCALE;
+
+            let mut buffer = Buffer::new(&mut self.font_system, Metrics::new(fs, lh));
+            buffer.set_size(&mut self.font_system, Some(sw), Some(sh));
+            buffer.set_wrap(&mut self.font_system, Wrap::WordOrGlyph);
+            let attrs = Attrs::new().family(Family::SansSerif);
+            buffer.set_text(&mut self.font_system, full_text, attrs, Shaping::Advanced);
+            buffer.shape_until_scroll(&mut self.font_system, false);
+
+            let line_count = buffer.layout_runs().count().max(1);
+            let total_h = (line_count as f32) * lh;
+            let mut min_py = i32::MAX;
+            let mut max_py = i32::MIN;
+            let dummy_col = CtColor::rgba(255, 255, 255, 255);
+            for run in buffer.layout_runs() {
+                let base_y = run.line_y.round() as i32;
+                for glyph in run.glyphs.iter() {
+                    let physical = glyph.physical((sx, sy), 1.0);
+                    self.swash_cache.with_pixels(
+                        &mut self.font_system,
+                        physical.cache_key,
+                        dummy_col,
+                        |_gx, gy, c| {
+                            if c.a() >= 24 {
+                                let py = base_y + physical.y + gy;
+                                min_py = min_py.min(py);
+                                max_py = max_py.max(py);
+                            }
+                        },
+                    );
+                }
+            }
+            let y_shift = if min_py <= max_py {
+                let ink_mid = (min_py as f32 + max_py as f32) * 0.5;
+                sy + sh * 0.5 - ink_mid
+            } else {
+                ((sh - total_h) * 0.5).max(0.0)
+            };
+
+            self.bubble_frame_cache = Some(BubbleFrameCache {
+                full_text: full_text.to_string(),
+                side,
+                logical_w: w_log,
+                logical_h: h_log,
+                base_pixmap: base_pm,
+                buffer,
+                pad_left,
+                pad_top,
+                y_shift,
+            });
+        }
+
+        let cache = self.bubble_frame_cache.as_ref().unwrap();
+        let mut pm = cache.base_pixmap.clone();
+        let visible_byte_len = visible_text.len();
+        let bubble_text_col = ResolvedUiTheme::ct(self.skin.theme.bubble_text);
+        let sx = cache.pad_left * UI_SCALE;
+        let sy = cache.pad_top * UI_SCALE;
+        let pw = pm.width() as i32;
+        let ph = pm.height() as i32;
+        let data = pm.data_mut();
+        for run in cache.buffer.layout_runs() {
+            for glyph in run.glyphs.iter() {
+                if glyph.start >= visible_byte_len {
+                    continue;
+                }
+                let physical = glyph.physical((sx, sy + cache.y_shift), 1.0);
+                self.swash_cache.with_pixels(
+                    &mut self.font_system,
+                    physical.cache_key,
+                    bubble_text_col,
+                    |gx, gy, c| {
+                        let px = physical.x + gx;
+                        let py = run.line_y.round() as i32 + physical.y + gy;
+                        if px < 0 || py < 0 || px >= pw || py >= ph {
+                            return;
+                        }
+                        let sa = c.a() as f32 / 255.0;
+                        if sa <= 0.001 {
+                            return;
+                        }
+                        let idx = ((py * pw + px) * 4) as usize;
+                        let sr = c.r() as f32 * sa;
+                        let sg = c.g() as f32 * sa;
+                        let sb = c.b() as f32 * sa;
+                        let inv = 1.0 - sa;
+                        data[idx] = (sr + data[idx] as f32 * inv).round().clamp(0.0, 255.0) as u8;
+                        data[idx + 1] =
+                            (sg + data[idx + 1] as f32 * inv).round().clamp(0.0, 255.0) as u8;
+                        data[idx + 2] =
+                            (sb + data[idx + 2] as f32 * inv).round().clamp(0.0, 255.0) as u8;
+                        data[idx + 3] =
+                            (sa * 255.0 + data[idx + 3] as f32 * inv).round().clamp(0.0, 255.0) as u8;
+                    },
+                );
             }
         }
-
-        // Small directional pointer tail pointing toward pet's head
-        let tail_base_x = match side {
-            UiSide::Right => 26.0,
-            UiSide::Left => w_log - 26.0,
-        };
-        let tail_tip_x = match side {
-            UiSide::Right => 14.0,
-            UiSide::Left => w_log - 14.0,
-        };
-        let mut tpb = PathBuilder::new();
-        tpb.move_to((tail_base_x - 6.0) * UI_SCALE, (body_h_log - 5.0) * UI_SCALE);
-        tpb.line_to(tail_tip_x * UI_SCALE, (body_h_log + 7.0) * UI_SCALE);
-        tpb.line_to((tail_base_x + 7.0) * UI_SCALE, (body_h_log - 5.0) * UI_SCALE);
-        tpb.close();
-        if let Some(tp) = tpb.finish() {
-            let theme = self.skin.theme;
-            let mut fill = Paint::default();
-            fill.set_color(ResolvedUiTheme::skia(theme.bubble_tail_fill));
-            fill.anti_alias = true;
-            pm.fill_path(&tp, &fill, FillRule::Winding, Transform::identity(), None);
-            let mut stroke_p = Paint::default();
-            stroke_p.set_color(ResolvedUiTheme::skia(theme.bubble_tail_border));
-            stroke_p.anti_alias = true;
-            let mut st = Stroke::default();
-            st.width = 1.6 * UI_SCALE;
-            pm.stroke_path(&tp, &stroke_p, &st, Transform::identity(), None);
-        }
-
-        let bubble_text_col = ResolvedUiTheme::ct(self.skin.theme.bubble_text);
-        self.draw_text_box(
-            &mut pm,
-            visible_text,
-            pad_left,
-            pad_top,
-            w_log - pad_left - pad_right,
-            body_h_log - pad_top - 10.0,
-            font_size,
-            line_h,
-            bubble_text_col,
-            false,
-            true,
-            false,
-        );
-
-        (pm, w_log, h_log)
+        (pm, cache.logical_w, cache.logical_h)
     }
 
     fn rasterize_menu(
@@ -819,7 +1174,6 @@ impl OverlayUiRasterizer {
                 0,
                 0,
                 i18n::menu_stay_put(stay_put, self.lang),
-                self.skin.icon_stay.clone(),
                 stay_put,
             ),
             (
@@ -827,7 +1181,6 @@ impl OverlayUiRasterizer {
                 1,
                 0,
                 i18n::menu_focus_agy(self.lang),
-                self.skin.icon_agy.clone(),
                 false,
             ),
             (
@@ -835,7 +1188,6 @@ impl OverlayUiRasterizer {
                 0,
                 1,
                 i18n::menu_toggle_hud(hud_mode, self.lang),
-                self.skin.icon_hud.clone(),
                 hud_mode != HudDisplayMode::Hidden,
             ),
             (
@@ -843,7 +1195,6 @@ impl OverlayUiRasterizer {
                 1,
                 1,
                 i18n::menu_toggle_sleep(sleeping, self.lang),
-                self.skin.icon_sleep.clone(),
                 false,
             ),
             (
@@ -851,7 +1202,6 @@ impl OverlayUiRasterizer {
                 0,
                 2,
                 i18n::menu_say_something(self.lang),
-                None,
                 false,
             ),
             (
@@ -859,21 +1209,30 @@ impl OverlayUiRasterizer {
                 1,
                 2,
                 i18n::menu_quit_bye(self.lang),
-                None,
                 false,
             ),
         ];
 
-        let pad = 12.0;
-        let gap = 6.0;
-        let cell_w = (w_log - pad * 2.0 - gap) * 0.5;
-        let cell_h = (h_log - pad * 2.0 - gap * 2.0) / 3.0;
-        let icon_px = (20.0 * UI_SCALE).round() as u32;
-
+        let menu_bounds = RectF {
+            x: 0.0,
+            y: 0.0,
+            w: w_log,
+            h: h_log,
+        };
         let theme = self.skin.theme;
-        for (action, col, row, label, icon_img, is_active) in icons {
-            let x = pad + (col as f32) * (cell_w + gap);
-            let y = pad + (row as f32) * (cell_h + gap);
+        for (action, col, row, label, is_active) in icons {
+            let icon_img = match action {
+                QuickAction::ToggleStayPut => self.skin.icon_stay.as_ref(),
+                QuickAction::FocusAgy => self.skin.icon_agy.as_ref(),
+                QuickAction::ToggleRings => self.skin.icon_hud.as_ref(),
+                QuickAction::ToggleSleep => self.skin.icon_sleep.as_ref(),
+                QuickAction::SaySomething | QuickAction::QuitApp => None,
+            };
+            let cell = Self::menu_cell_rect(menu_bounds, col, row);
+            let x = cell.x;
+            let y = cell.y;
+            let cell_w = cell.w;
+            let cell_h = cell.h;
             let is_hov = hovered == Some(action);
 
             let mut cpb = PathBuilder::new();
@@ -916,11 +1275,9 @@ impl OverlayUiRasterizer {
             }
 
             if let Some(icon) = icon_img {
-                let resized =
-                    imageops::resize(&icon, icon_px, icon_px, image::imageops::FilterType::Lanczos3);
                 blit_straight_rgba_onto_pixmap(
                     &mut pm,
-                    &resized,
+                    icon,
                     ((x + (cell_w - 20.0) * 0.5) * UI_SCALE).round() as i32,
                     ((y + 3.0) * UI_SCALE).round() as i32,
                 );
@@ -1011,11 +1368,27 @@ impl OverlayUiRasterizer {
         metrics: &TranscriptMetrics,
         quota: &QuotaStatus,
         expanded: bool,
+        privacy_mode: bool,
+        primary: Option<crate::telemetry::quota::PrimaryQuota>,
+        reset_label: &str,
+        secondary_reset_label: &str,
+        five_h_reset_label: &str,
+        weekly_reset_label: &str,
     ) -> (Pixmap, f32, f32) {
         let has_ctx = metrics.has_data;
-        let has_q = quota.available;
-        let footer_text = build_hud_footer(metrics, self.lang);
+        let has_q = quota.available && primary.is_some();
+        let footer_text = build_hud_footer_with_privacy(metrics, self.lang, privacy_mode);
         let has_footer = !footer_text.is_empty();
+
+        let format_k = |tokens: u64| -> u64 {
+            if tokens >= 1000 {
+                (tokens + 500) / 1000
+            } else if tokens > 0 {
+                1
+            } else {
+                0
+            }
+        };
 
         let mut detail_rows: Vec<(String, String)> = Vec::new();
         if expanded {
@@ -1024,34 +1397,57 @@ impl OverlayUiRasterizer {
                     i18n::hud_detail_tools_label(self.lang).into(),
                     i18n::hud_detail_tools_value(metrics.tool_calls_count, self.lang),
                 ));
-                let out_k = if metrics.total_output_tokens >= 1000 {
-                    metrics.total_output_tokens / 1000
-                } else if metrics.total_output_tokens > 0 {
-                    1
-                } else {
-                    0
-                };
+                let in_k = format_k(metrics.total_input_tokens.max(metrics.input_tokens));
+                let out_k = format_k(metrics.total_output_tokens);
                 detail_rows.push((
                     i18n::hud_detail_io_label(self.lang).into(),
-                    format!("{}K / {}K", metrics.input_tokens / 1000, out_k),
+                    format!("{in_k}K / {out_k}K"),
                 ));
             }
-            if let Some(tp5) = quota.third_party_5h {
-                let p5 = (tp5 * 100.0).round() as i32;
-                let pw = ((quota.third_party_weekly.unwrap_or(1.0)) * 100.0).round() as i32;
+            if has_q {
+                if !five_h_reset_label.is_empty() {
+                    detail_rows.push((
+                        i18n::hud_detail_5h_reset_label(self.lang).into(),
+                        five_h_reset_label.to_string(),
+                    ));
+                }
+                if !weekly_reset_label.is_empty() {
+                    detail_rows.push((
+                        i18n::hud_detail_weekly_reset_label(self.lang).into(),
+                        weekly_reset_label.to_string(),
+                    ));
+                }
+            }
+            let primary_is_3p = primary.map(|p| p.is_third_party).unwrap_or(false);
+            if primary_is_3p && (quota.gemini_5h.is_some() || quota.gemini_weekly.is_some()) {
+                let g5 = quota
+                    .gemini_5h
+                    .map(|v| format!("{}%", (v * 100.0).round() as i32))
+                    .unwrap_or_else(|| "—".into());
+                let gw = quota
+                    .gemini_weekly
+                    .map(|v| format!("{}%", (v * 100.0).round() as i32))
+                    .unwrap_or_else(|| "—".into());
+                detail_rows.push(("Gemini 5h/Wk".into(), format!("{g5} / {gw}")));
+            } else if !primary_is_3p
+                && (quota.third_party_5h.is_some() || quota.third_party_weekly.is_some())
+            {
+                let p5 = quota
+                    .third_party_5h
+                    .map(|v| format!("{}%", (v * 100.0).round() as i32))
+                    .unwrap_or_else(|| "—".into());
+                let pw = quota
+                    .third_party_weekly
+                    .map(|v| format!("{}%", (v * 100.0).round() as i32))
+                    .unwrap_or_else(|| "—".into());
                 detail_rows.push((
                     i18n::hud_detail_3p_label(self.lang).into(),
-                    format!("{p5}% / {pw}%"),
+                    format!("{p5} / {pw}"),
                 ));
             } else if metrics.today_sessions > 0 {
                 detail_rows.push((
                     i18n::hud_detail_sessions_label(self.lang).into(),
                     format!("{} / {}", metrics.active_sessions, metrics.today_sessions),
-                ));
-            } else if let Some(wr) = &quota.gemini_weekly_reset {
-                detail_rows.push((
-                    i18n::hud_detail_weekly_reset_label(self.lang).into(),
-                    i18n::localize_reset_label(wr, self.lang).into(),
                 ));
             }
         }
@@ -1094,7 +1490,10 @@ impl OverlayUiRasterizer {
         }
 
         // Top header: state emblem + model name + effort plaque
-        let status_icon = if metrics.live_status == "等待确认" || metrics.live_status == "步骤出错" {
+        let status_icon = if metrics.live_status_kind == LiveStatusKind::WaitingInput
+            || metrics.live_status_kind.is_error()
+            || matches!(metrics.live_status.as_str(), "等待确认" | "步骤出错" | "命令报错")
+        {
             self.skin.status_wait.as_ref().or(self.skin.status_working.as_ref())
         } else if metrics.is_running {
             self.skin.status_working.as_ref()
@@ -1102,11 +1501,9 @@ impl OverlayUiRasterizer {
             self.skin.status_done.as_ref().or(self.skin.icon_agy.as_ref())
         };
         if let Some(ico) = status_icon {
-            let ico_px = (16.0 * UI_SCALE).round() as u32;
-            let resized = imageops::resize(ico, ico_px, ico_px, image::imageops::FilterType::Lanczos3);
             blit_straight_rgba_onto_pixmap(
                 &mut pm,
-                &resized,
+                ico,
                 (13.5 * UI_SCALE).round() as i32,
                 (7.0 * UI_SCALE).round() as i32,
             );
@@ -1211,10 +1608,7 @@ impl OverlayUiRasterizer {
             );
         }
 
-        let model_display = truncate_display_width(
-            model_part,
-            if right_badge.is_empty() { 18 } else { 13 },
-        );
+        let model_display = self.fit_single_line_text(model_part, model_max_w, 12.4, 15.5);
         self.draw_text_aligned(
             &mut pm,
             &model_display,
@@ -1251,11 +1645,16 @@ impl OverlayUiRasterizer {
             let ctx_pct = (metrics.ctx_pct * 100.0).round() as i32;
             let cache_pct = (metrics.cache_hit_pct * 100.0).round() as i32;
             let total_k = metrics.total_prompt_tokens / 1000;
-            let pct_font = if ctx_pct >= 100 { 8.8 } else { 10.6 };
+            let pct_font = if metrics.ctx_known && ctx_pct >= 100 { 8.8 } else { 10.6 };
+            let ctx_ring_text = if metrics.ctx_known {
+                format!("{ctx_pct}%")
+            } else {
+                "—".to_string()
+            };
 
             self.draw_text_aligned(
                 &mut pm,
-                &format!("{ctx_pct}%"),
+                &ctx_ring_text,
                 HUD_RING_X - HUD_RING_R,
                 cur_y + HUD_RING_CENTER_Y_OFFSET - HUD_RING_R,
                 HUD_RING_R * 2.0,
@@ -1331,11 +1730,11 @@ impl OverlayUiRasterizer {
         }
 
         if has_q {
-            let q5 = (quota.gemini_5h.unwrap_or(1.0) * 100.0).round() as i32;
-            let qw = quota.gemini_weekly.map(|v| (v * 100.0).round() as i32);
-            let reset = quota.gemini_5h_reset.as_deref().unwrap_or("");
-            let pct_font = if q5 >= 100 { 8.8 } else { 10.6 };
-            let q_pct_col = if q5 <= 20 {
+            let p = primary.unwrap();
+            let q_pct = (p.pct * 100.0).round() as i32;
+            let sub_pct = p.secondary_pct.map(|v| (v * 100.0).round() as i32);
+            let pct_font = if q_pct >= 100 { 8.8 } else { 10.6 };
+            let q_pct_col = if q_pct <= 20 {
                 ResolvedUiTheme::ct(theme.ring_crit)
             } else {
                 ResolvedUiTheme::ct(theme.hud_primary)
@@ -1343,7 +1742,7 @@ impl OverlayUiRasterizer {
 
             self.draw_text_aligned(
                 &mut pm,
-                &format!("{q5}%"),
+                &format!("{q_pct}%"),
                 HUD_RING_X - HUD_RING_R,
                 cur_y + HUD_RING_CENTER_Y_OFFSET - HUD_RING_R,
                 HUD_RING_R * 2.0,
@@ -1356,14 +1755,13 @@ impl OverlayUiRasterizer {
                 true,
             );
 
-            let reset_loc = i18n::localize_reset_label(reset, self.lang);
-            let hero_5h = if reset_loc.is_empty() {
+            let hero_q = if reset_label.is_empty() {
                 i18n::hero_5h_fallback(self.lang)
             } else {
-                reset_loc
+                reset_label
             };
-            let sub_weekly = i18n::hud_weekly_label(qw, self.lang);
-            let sub_col = if qw.is_some_and(|w_pct| w_pct <= 25) {
+            let sub_weekly = i18n::hud_secondary_quota_label(p.secondary_label, sub_pct, self.lang);
+            let sub_col = if sub_pct.is_some_and(|w_pct| w_pct <= 25) {
                 ResolvedUiTheme::ct(theme.ring_warn)
             } else {
                 ResolvedUiTheme::ct(theme.hud_secondary)
@@ -1371,12 +1769,12 @@ impl OverlayUiRasterizer {
 
             self.draw_text_aligned(
                 &mut pm,
-                hero_5h,
+                hero_q,
                 59.0,
                 cur_y + 1.5,
-                82.0,
+                84.0,
                 20.0,
-                13.8,
+                13.0,
                 17.5,
                 ResolvedUiTheme::ct(theme.hud_primary),
                 TextAlign::Left,
@@ -1385,10 +1783,10 @@ impl OverlayUiRasterizer {
             );
             self.draw_text_aligned(
                 &mut pm,
-                "5h",
-                140.0,
+                p.window_label,
+                144.0,
                 cur_y + 3.5,
-                32.0,
+                28.0,
                 16.0,
                 10.2,
                 13.0,
@@ -1397,20 +1795,53 @@ impl OverlayUiRasterizer {
                 true,
                 true,
             );
-            self.draw_text_aligned(
-                &mut pm,
-                &sub_weekly,
-                59.0,
-                cur_y + 22.5,
-                113.0,
-                16.0,
-                10.6,
-                13.5,
-                sub_col,
-                TextAlign::Left,
-                true,
-                true,
-            );
+            if !p.secondary_label.is_empty() || p.secondary_pct.is_some() {
+                if !secondary_reset_label.is_empty() {
+                    self.draw_text_aligned(
+                        &mut pm,
+                        &sub_weekly,
+                        59.0,
+                        cur_y + 22.5,
+                        55.0,
+                        16.0,
+                        10.4,
+                        13.5,
+                        sub_col,
+                        TextAlign::Left,
+                        true,
+                        true,
+                    );
+                    self.draw_text_aligned(
+                        &mut pm,
+                        secondary_reset_label,
+                        115.0,
+                        cur_y + 22.5,
+                        57.0,
+                        16.0,
+                        9.6,
+                        13.5,
+                        ResolvedUiTheme::ct(theme.hud_secondary),
+                        TextAlign::Right,
+                        true,
+                        true,
+                    );
+                } else {
+                    self.draw_text_aligned(
+                        &mut pm,
+                        &sub_weekly,
+                        59.0,
+                        cur_y + 22.5,
+                        113.0,
+                        16.0,
+                        10.6,
+                        13.5,
+                        sub_col,
+                        TextAlign::Left,
+                        true,
+                        true,
+                    );
+                }
+            }
             cur_y += HUD_ROW_STRIDE;
         }
 
@@ -1429,7 +1860,12 @@ impl OverlayUiRasterizer {
                     pm.fill_path(&p, &fp, FillRule::Winding, Transform::identity(), None);
                 }
             }
-            let color = if metrics.is_running && !metrics.live_status.is_empty() {
+            let has_active_status = (metrics.is_running || metrics.live_status_kind.is_error())
+                && (metrics.live_status_kind != LiveStatusKind::None
+                    || !metrics.live_status.is_empty());
+            let color = if metrics.live_status_kind.is_error() {
+                ResolvedUiTheme::ct(theme.ring_crit)
+            } else if has_active_status {
                 ResolvedUiTheme::ct(theme.hud_status_active)
             } else {
                 ResolvedUiTheme::ct(theme.hud_secondary)
@@ -1674,6 +2110,35 @@ impl OverlayUiRasterizer {
         );
     }
 
+    fn fit_single_line_text(&mut self, text: &str, max_w: f32, font_size: f32, line_h: f32) -> String {
+        let single = text.replace(['\r', '\n'], " ");
+        let trimmed = single.trim();
+        if trimmed.is_empty() || max_w <= 0.0 {
+            return String::new();
+        }
+        if self.measure_text(trimmed, max_w * 4.0, font_size, line_h).0 <= max_w {
+            return trimmed.to_string();
+        }
+        let chars: Vec<char> = trimmed.chars().collect();
+        let mut lo = 0usize;
+        let mut hi = chars.len();
+        let mut best = String::from("…");
+        while lo <= hi {
+            let mid = (lo + hi) / 2;
+            let stem: String = chars[..mid].iter().collect();
+            let cand = format!("{}…", stem.trim_end_matches(|c: char| matches!(c, '-' | '_' | ' ' | '\t')));
+            if self.measure_text(&cand, max_w * 4.0, font_size, line_h).0 <= max_w {
+                best = cand;
+                lo = mid + 1;
+            } else if mid == 0 {
+                break;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        best
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn draw_text_aligned(
         &mut self,
@@ -1751,6 +2216,14 @@ impl OverlayUiRasterizer {
 
         let pw = pm.width() as i32;
         let ph = pm.height() as i32;
+        let (clip_x0, clip_x1) = if wrap_mode == Wrap::None {
+            (
+                (sx.floor() as i32 - 1).max(0),
+                ((sx + sw).ceil() as i32 + 2).min(pw),
+            )
+        } else {
+            (0, pw)
+        };
         let data = pm.data_mut();
 
         if shadow {
@@ -1770,7 +2243,7 @@ impl OverlayUiRasterizer {
                         |gx, gy, c| {
                             let px = physical.x + gx;
                             let py = run.line_y.round() as i32 + physical.y + gy + 1;
-                            if px < 0 || py < 0 || px >= pw || py >= ph {
+                            if px < clip_x0 || py < 0 || px >= clip_x1 || py >= ph {
                                 return;
                             }
                             let sa = (c.a() as f32 / 255.0) * 0.48;
@@ -1812,7 +2285,7 @@ impl OverlayUiRasterizer {
                     |gx, gy, c| {
                         let px = physical.x + gx;
                         let py = run.line_y.round() as i32 + physical.y + gy;
-                        if px < 0 || py < 0 || px >= pw || py >= ph {
+                        if px < clip_x0 || py < 0 || px >= clip_x1 || py >= ph {
                             return;
                         }
                         let sa = c.a() as f32 / 255.0;
@@ -1838,11 +2311,33 @@ impl OverlayUiRasterizer {
     }
 }
 
+#[cfg(test)]
 fn build_hud_footer(metrics: &TranscriptMetrics, lang: Lang) -> String {
-    if metrics.is_running && !metrics.live_status.is_empty() {
-        let localized = i18n::localize_live_status(&metrics.live_status, lang);
-        truncate_display_width(&localized, 22)
-    } else if !metrics.session_title.is_empty() {
+    build_hud_footer_with_privacy(metrics, lang, false)
+}
+
+fn build_hud_footer_with_privacy(
+    metrics: &TranscriptMetrics,
+    lang: Lang,
+    privacy_mode: bool,
+) -> String {
+    if (metrics.is_running || metrics.live_status_kind.is_error())
+        && (metrics.live_status_kind != LiveStatusKind::None || !metrics.live_status.is_empty())
+    {
+        if metrics.live_status_kind != LiveStatusKind::None {
+            if privacy_mode {
+                let sanitized = i18n::sanitize_live_status_kind(&metrics.live_status_kind);
+                truncate_display_width(&i18n::format_live_status(&sanitized, lang), 22)
+            } else {
+                truncate_display_width(&i18n::format_live_status(&metrics.live_status_kind, lang), 22)
+            }
+        } else if privacy_mode {
+            truncate_display_width(&i18n::format_live_status(&LiveStatusKind::Thinking, lang), 22)
+        } else {
+            let localized = i18n::localize_live_status(&metrics.live_status, lang);
+            truncate_display_width(&localized, 22)
+        }
+    } else if !privacy_mode && !metrics.session_title.is_empty() {
         truncate_display_width(&metrics.session_title, 22)
     } else if metrics.today_sessions > 0 {
         i18n::hud_today_sessions_footer(metrics.today_sessions, lang)
@@ -2411,6 +2906,218 @@ mod tests {
             smooth.quota_ring_center,
             [vx + HUD_RING_X, vy + HUD_ROW_TOP + HUD_RING_CENTER_Y_OFFSET]
         );
+    }
+
+    #[test]
+    fn audit_hex_menu_gaps_hud_cache_key_and_bubble_truncation() {
+        // Non-ASCII hex digits and signed prefixes must be rejected
+        assert_eq!(parse_hex_rgba("#ＡＢＣＤＥＦ"), None);
+        assert_eq!(parse_hex_rgba("#红绿蓝000"), None);
+        assert_eq!(parse_hex_rgba("#+1+2+3"), None);
+
+        // Outer border and center gap between cells must not hit any action
+        let r = RectF {
+            x: 100.0,
+            y: 100.0,
+            w: 196.0,
+            h: 158.0,
+        };
+        assert_eq!(OverlayUiRasterizer::menu_hit_test(r, 104.0, 104.0), None);
+        assert_eq!(OverlayUiRasterizer::menu_hit_test(r, 198.0, 130.0), None);
+        assert_eq!(OverlayUiRasterizer::menu_hit_test(r, 150.0, 158.0), None);
+
+        // HudCacheKey must differentiate input_tokens, cache_hit_i32, and tp_weekly_i32
+        let base = HudCacheKey {
+            lang: Lang::Zh,
+            privacy_mode: false,
+            has_ctx: true,
+            ctx_known: true,
+            has_quota: true,
+            model_short: "Gemini".into(),
+            thinking_effort: String::new(),
+            live_status_kind: LiveStatusKind::None,
+            live_status_fallback: String::new(),
+            total_prompt_tokens: 1000,
+            total_input_tokens: 500,
+            total_output_tokens: 100,
+            input_tokens: 500,
+            ctx_pct_i32: 10,
+            cache_hit_i32: 50,
+            session_title: String::new(),
+            turn_count: 1,
+            tool_calls_count: 0,
+            is_running: false,
+            active_sessions: 1,
+            today_sessions: 1,
+            primary_pct_i32: Some(80),
+            primary_label: "5h",
+            primary_is_3p: false,
+            secondary_label: "Wk",
+            secondary_pct_i32: Some(90),
+            reset_label: String::new(),
+            secondary_reset_label: String::new(),
+            five_h_reset_label: String::new(),
+            weekly_reset_label: String::new(),
+            gemini_5h_i32: Some(80),
+            gemini_weekly_i32: Some(90),
+            tp_5h_i32: Some(100),
+            tp_weekly_i32: Some(100),
+            expanded: false,
+        };
+        let mut diff_in = base.clone();
+        diff_in.input_tokens = 600;
+        let mut diff_cache = base.clone();
+        diff_cache.cache_hit_i32 = 55;
+        let mut diff_tp_wk = base.clone();
+        diff_tp_wk.tp_weekly_i32 = Some(75);
+        let mut diff_g5 = base.clone();
+        diff_g5.gemini_5h_i32 = Some(60);
+        let mut diff_gw = base.clone();
+        diff_gw.gemini_weekly_i32 = Some(50);
+        let mut diff_sec_reset = base.clone();
+        diff_sec_reset.secondary_reset_label = "5天后".into();
+        let mut diff_5h_reset = base.clone();
+        diff_5h_reset.five_h_reset_label = "3小时后".into();
+        let mut diff_is_3p = base.clone();
+        diff_is_3p.primary_is_3p = true;
+        assert_ne!(base, diff_in);
+        assert_ne!(base, diff_cache);
+        assert_ne!(base, diff_tp_wk);
+        assert_ne!(base, diff_g5);
+        assert_ne!(base, diff_gw);
+        assert_ne!(base, diff_sec_reset);
+        assert_ne!(base, diff_5h_reset);
+        assert_ne!(base, diff_is_3p);
+
+        // fit_bubble_text caps very long text to <= 4 lines ending with ellipsis
+        let fonts_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/fonts");
+        let empty_pack = PackSource::from_zip_bytes(
+            PathBuf::from("empty.zip"),
+            crate::pack_source::build_test_zip(&[("pack.toml", b"", 0)]),
+        )
+        .unwrap();
+        let mut raster = OverlayUiRasterizer::new_from_source(&fonts_dir, &empty_pack, None, Lang::Zh);
+        let long = "这是一段非常非常长的测试台词用于确认气泡最多只显示四行并且多余内容会自动截断加上省略号，绝对不会遮挡整个桌面窗口！".repeat(4);
+        let fitted = raster.fit_bubble_text(&long);
+        assert!(fitted.ends_with('…'), "expected ellipsis truncation, got: {fitted}");
+        assert!(fitted.len() < long.len());
+
+        // HUD renders compact and expanded reset countdowns cleanly, including 3P without Gemini fallback
+        let now = Utc::now();
+        let metrics = TranscriptMetrics {
+            has_data: true,
+            ctx_known: true,
+            model_short: "Gemini".into(),
+            model_family: "gemini".into(),
+            total_prompt_tokens: 96_000,
+            total_input_tokens: 96_000,
+            total_output_tokens: 2_000,
+            ctx_pct: 0.1,
+            cache_hit_pct: 0.97,
+            today_sessions: 3,
+            active_sessions: 1,
+            ..Default::default()
+        };
+        let quota = QuotaStatus {
+            available: true,
+            gemini_5h: Some(0.57),
+            gemini_5h_reset_at: Some(now + chrono::Duration::minutes(4 * 60 + 4)),
+            gemini_weekly: Some(0.55),
+            gemini_weekly_reset_at: Some(now + chrono::Duration::hours(5 * 24 + 3)),
+            ..Default::default()
+        };
+        raster.prepare_hud_with_privacy(&metrics, &quota, false, false);
+        let compact_h = raster.cached_hud().expect("compact hud").logical_h;
+        let compact_key = raster.last_hud_key.as_ref().expect("compact key");
+        assert_eq!(compact_key.primary_label, "5h");
+        assert!(!compact_key.five_h_reset_label.is_empty());
+        assert!(!compact_key.weekly_reset_label.is_empty());
+        assert_eq!(compact_key.secondary_reset_label, compact_key.weekly_reset_label);
+
+        raster.prepare_hud_with_privacy(&metrics, &quota, true, false);
+        let expanded_h = raster.cached_hud().expect("expanded hud").logical_h;
+        assert!(expanded_h > compact_h, "expanded HUD should include reset detail rows");
+
+        let expanded_layout = compute_ui_layout(
+            960,
+            0,
+            1920,
+            1.0,
+            HUD_W,
+            expanded_h,
+            true,
+            true,
+            None,
+            [0.0, 0.0],
+            None,
+        );
+        assert!(
+            expanded_layout.hud_rect.y + expanded_layout.hud_rect.h <= PET_SEAT_Y,
+            "expanded HUD must grow upward above PET_SEAT_Y so CornerRest never clips behind taskbar"
+        );
+        // Extreme hud_h in side_peek_outside must not panic in clamp
+        let _extreme = compute_ui_layout(
+            1520,
+            0,
+            1920,
+            1.0,
+            HUD_W,
+            390.0,
+            true,
+            true,
+            None,
+            [0.0, 0.0],
+            Some(UiSide::Right),
+        );
+        // Single-line model header truncation respects exact pixel budget
+        let fitted_model = raster.fit_single_line_text("deepseek-chat-v3", 78.0, 12.4, 15.5);
+        assert!(fitted_model.ends_with('…'), "expected ellipsis, got: {fitted_model}");
+        assert!(raster.measure_text(&fitted_model, 312.0, 12.4, 15.5).0 <= 78.0);
+        // StepError remains visible in footer even when is_running == false
+        let err_metrics = TranscriptMetrics {
+            is_running: false,
+            live_status_kind: LiveStatusKind::StepError,
+            ..Default::default()
+        };
+        assert_eq!(build_hud_footer_with_privacy(&err_metrics, Lang::Zh, false), "步骤出错");
+        assert_eq!(build_hud_footer_with_privacy(&err_metrics, Lang::En, true), "Step Error");
+
+        let metrics_3p = TranscriptMetrics {
+            model_family: "claude".into(),
+            ..metrics
+        };
+        let quota_3p_only = QuotaStatus {
+            available: true,
+            gemini_weekly: Some(0.88),
+            gemini_weekly_reset_at: Some(now + chrono::Duration::days(6)),
+            third_party_weekly: Some(0.42),
+            ..Default::default()
+        };
+        raster.prepare_hud_with_privacy(&metrics_3p, &quota_3p_only, true, false);
+        let key_3p = raster.last_hud_key.as_ref().expect("3p key");
+        assert!(key_3p.primary_is_3p);
+        assert_eq!(key_3p.secondary_label, "G5h");
+        assert!(
+            key_3p.weekly_reset_label.is_empty(),
+            "3P weekly reset must not fall back to Gemini weekly reset"
+        );
+
+        // Fallback to 3P weekly-only with Gemini model family must still mark primary_is_3p and blank secondary_label
+        let metrics_gem = TranscriptMetrics {
+            model_family: "gemini".into(),
+            ..metrics_3p
+        };
+        let quota_fb_3p_wk = QuotaStatus {
+            available: true,
+            third_party_weekly: Some(0.35),
+            third_party_weekly_reset_at: Some(now + chrono::Duration::days(2)),
+            ..Default::default()
+        };
+        raster.prepare_hud_with_privacy(&metrics_gem, &quota_fb_3p_wk, true, false);
+        let key_fb = raster.last_hud_key.as_ref().expect("fallback 3p key");
+        assert!(key_fb.primary_is_3p);
+        assert_eq!(key_fb.secondary_label, "");
+        assert!(!key_fb.weekly_reset_label.is_empty());
     }
 }
 
