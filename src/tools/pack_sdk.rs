@@ -765,12 +765,119 @@ pub fn run_render_preview(pack_dir: &Path, out_path: Option<&Path>) -> Result<Pa
     Ok(final_out)
 }
 
+fn measure_alpha_bbox_and_area(tex: &LoadedTexture) -> Option<(u32, u32, u32, u32, u64)> {
+    let w = tex.width;
+    let h = tex.height;
+    let mut min_x = w;
+    let mut min_y = h;
+    let mut max_x = 0u32;
+    let mut max_y = 0u32;
+    let mut area = 0u64;
+    for y in 0..h {
+        for x in 0..w {
+            let a = tex.rgba[((y * w + x) * 4 + 3) as usize];
+            if a > 16 {
+                area += 1;
+                if x < min_x {
+                    min_x = x;
+                }
+                if x > max_x {
+                    max_x = x;
+                }
+                if y < min_y {
+                    min_y = y;
+                }
+                if y > max_y {
+                    max_y = y;
+                }
+            }
+        }
+    }
+    if area == 0 {
+        None
+    } else {
+        Some((min_x, min_y, max_x, max_y, area))
+    }
+}
+
+fn compute_normalized_silhouette_iou(
+    a: &LoadedTexture,
+    a_bbox: (u32, u32, u32, u32),
+    a_rw: f32,
+    a_rh: f32,
+    b: &LoadedTexture,
+    b_bbox: (u32, u32, u32, u32),
+    b_rw: f32,
+    b_rh: f32,
+) -> f32 {
+    const GRID: usize = 48;
+    let a_max = a_rw.max(a_rh).max(1e-3);
+    let b_max = b_rw.max(b_rh).max(1e-3);
+    let a_nw = a_rw / a_max;
+    let a_nh = a_rh / a_max;
+    let b_nw = b_rw / b_max;
+    let b_nh = b_rh / b_max;
+    let sample_mask = |tex: &LoadedTexture, bbox: (u32, u32, u32, u32), nw: f32, nh: f32, gx: usize, gy: usize| -> bool {
+        let u = (gx as f32 + 0.5) / GRID as f32;
+        let v = (gy as f32 + 0.5) / GRID as f32;
+        let ox = (1.0 - nw) * 0.5;
+        let oy = (1.0 - nh) * 0.5;
+        if u < ox || u > ox + nw || v < oy || v > oy + nh {
+            return false;
+        }
+        let lu = ((u - ox) / nw.max(1e-4)).clamp(0.0, 0.9999);
+        let lv = ((v - oy) / nh.max(1e-4)).clamp(0.0, 0.9999);
+        let bw = (bbox.2 - bbox.0 + 1) as f32;
+        let bh = (bbox.3 - bbox.1 + 1) as f32;
+        let sx = (bbox.0 as f32 + lu * bw).floor() as u32;
+        let sy = (bbox.1 as f32 + lv * bh).floor() as u32;
+        let sx = sx.min(tex.width.saturating_sub(1));
+        let sy = sy.min(tex.height.saturating_sub(1));
+        tex.rgba[((sy * tex.width + sx) * 4 + 3) as usize] > 16
+    };
+    let mut inter = 0u32;
+    let mut uni = 0u32;
+    for gy in 0..GRID {
+        for gx in 0..GRID {
+            let ma = sample_mask(a, a_bbox, a_nw, a_nh, gx, gy);
+            let mb = sample_mask(b, b_bbox, b_nw, b_nh, gx, gy);
+            if ma && mb {
+                inter += 1;
+            }
+            if ma || mb {
+                uni += 1;
+            }
+        }
+    }
+    if uni == 0 {
+        1.0
+    } else {
+        inter as f32 / uni as f32
+    }
+}
+
+fn is_anatomical_body_part(part_id: &str) -> bool {
+    matches!(
+        part_id,
+        "tail"
+            | "torso_outfit"
+            | "sit_body"
+            | "arm_left"
+            | "arm_right"
+            | "leg_left"
+            | "leg_right"
+            | "sit_leg_left"
+            | "sit_leg_right"
+    )
+}
+
 /// Validate a character pack (directory or `.zip` archive) for manifest, rig, textures, chin baseline, UI theme, and CFG dialogue.
 pub fn run_validate_pack(pack_path: &Path) -> Result<String, String> {
     let src = PackSource::open(pack_path)?;
     let manifest = load_pack_manifest(&src)?;
 
     let mut errors = Vec::new();
+    let mut warnings = Vec::new();
     if manifest.id.trim().is_empty() {
         errors.push("pack.toml: 'id' must not be empty".to_string());
     }
@@ -781,7 +888,7 @@ pub fn run_validate_pack(pack_path: &Path) -> Result<String, String> {
         errors.push(format!("pack icon '{}': {e}", manifest.icon));
     }
 
-    let assets = PuppetAssets::load_from_source(&src)?;
+    let mut assets = PuppetAssets::load_from_source(&src)?;
     if let Some(mesh) = &assets.mesh_assets {
         if !mesh.default_poses.contains_key("idle") {
             errors.push("mesh rig.json must define 'idle' pose".to_string());
@@ -835,6 +942,221 @@ pub fn run_validate_pack(pack_path: &Path) -> Result<String, String> {
             errors.push(format!(
                 "expression chin baseline drift exceeds 4px (min={min_chin}, max={max_chin}); re-cut with --align-chin-self / --align-chin-to"
             ));
+        }
+
+        let mut base_parts_by_id: std::collections::HashMap<String, PartSpec> =
+            std::collections::HashMap::new();
+        for p in assets.rig.parts.iter().chain(assets.rig.sit_parts.iter()) {
+            base_parts_by_id
+                .entry(p.id.clone())
+                .or_insert_with(|| p.clone());
+        }
+
+        let mut seen_outfit_ids = std::collections::HashSet::new();
+        let outfits = assets.rig.outfits.clone();
+        for outfit in &outfits {
+            let oid = outfit.id.trim().to_ascii_lowercase();
+            if oid.is_empty() || matches!(oid.as_str(), "auto" | "default") {
+                errors.push(format!(
+                    "[[outfits]]: invalid or reserved outfit id '{}'",
+                    outfit.id
+                ));
+                continue;
+            }
+            if !seen_outfit_ids.insert(oid.clone()) {
+                errors.push(format!("[[outfits]]: duplicate outfit id '{}'", outfit.id));
+                continue;
+            }
+            if outfit.name.trim().is_empty() {
+                errors.push(format!("[[outfits]] '{}': 'name' must not be empty", outfit.id));
+            }
+            if let Err(e) = assets.ensure_outfit_loaded(&outfit.id) {
+                errors.push(format!("[[outfits]] '{}' texture load error: {e}", outfit.id));
+                continue;
+            }
+            let mut o_part_keys: Vec<_> = outfit.parts.keys().collect();
+            o_part_keys.sort();
+            for part_id in o_part_keys {
+                let Some(base_part) = base_parts_by_id.get(part_id) else {
+                    errors.push(format!(
+                        "outfit '{}' [parts] references unknown part id '{part_id}'",
+                        outfit.id
+                    ));
+                    continue;
+                };
+                if !is_anatomical_body_part(part_id) {
+                    continue;
+                }
+                let rel = &outfit.parts[part_id];
+                let (Some(base_tex), Some(out_tex)) = (
+                    assets.textures.get(&base_part.texture),
+                    assets.textures.get(rel),
+                ) else {
+                    continue;
+                };
+                let Some((b_min_x, b_min_y, b_max_x, b_max_y, b_area)) =
+                    measure_alpha_bbox_and_area(base_tex)
+                else {
+                    continue;
+                };
+                let Some((o_min_x, o_min_y, o_max_x, o_max_y, o_area)) =
+                    measure_alpha_bbox_and_area(out_tex)
+                else {
+                    errors.push(format!(
+                        "outfit '{}' part '{part_id}' ({rel}) has no opaque pixels",
+                        outfit.id
+                    ));
+                    continue;
+                };
+                let base_bw = (b_max_x - b_min_x + 1) as f32;
+                let base_bh = (b_max_y - b_min_y + 1) as f32;
+                let out_bw = (o_max_x - o_min_x + 1) as f32;
+                let out_bh = (o_max_y - o_min_y + 1) as f32;
+                let base_sy = base_part.scale_y.unwrap_or(base_part.scale);
+                let out_xf = assets.rig.resolved_part_transform(base_part, &outfit.id);
+                let base_rw = base_bw * base_part.scale;
+                let base_rh = base_bh * base_sy;
+                let out_rw = out_bw * out_xf.scale;
+                let out_rh = out_bh * out_xf.scale_y;
+                let w_ratio = out_rw / base_rw.max(1e-3);
+                let h_ratio = out_rh / base_rh.max(1e-3);
+                let aspect_ratio = (out_rw / out_rh.max(1e-3)) / (base_rw / base_rh.max(1e-3)).max(1e-3);
+                let base_eff_area = b_area as f32 * base_part.scale * base_sy;
+                let out_eff_area = o_area as f32 * out_xf.scale * out_xf.scale_y;
+                let area_ratio = out_eff_area / base_eff_area.max(1e-3);
+                let iou = compute_normalized_silhouette_iou(
+                    base_tex,
+                    (b_min_x, b_min_y, b_max_x, b_max_y),
+                    base_rw,
+                    base_rh,
+                    out_tex,
+                    (o_min_x, o_min_y, o_max_x, o_max_y),
+                    out_rw,
+                    out_rh,
+                );
+                let severe_dim = !(0.65..=1.35).contains(&w_ratio)
+                    || !(0.65..=1.35).contains(&h_ratio)
+                    || !(0.65..=1.35).contains(&aspect_ratio);
+                let severe_area = !(0.50..=1.50).contains(&area_ratio);
+                if severe_dim || severe_area {
+                    errors.push(format!(
+                        "outfit '{}' part '{part_id}' proportion out of bounds vs base (w={w_ratio:.2}x, h={h_ratio:.2}x, aspect={aspect_ratio:.2}x, area={area_ratio:.2}x, iou={iou:.2})",
+                        outfit.id
+                    ));
+                } else {
+                    let warn_dim = !(0.85..=1.15).contains(&w_ratio)
+                        || !(0.85..=1.15).contains(&h_ratio)
+                        || !(0.85..=1.15).contains(&aspect_ratio)
+                        || !(0.85..=1.15).contains(&area_ratio);
+                    if warn_dim || iou < 0.50 {
+                        let msg = format!(
+                            "outfit '{}' part '{part_id}' proportion drift (w={w_ratio:.2}x, h={h_ratio:.2}x, aspect={aspect_ratio:.2}x, area={area_ratio:.2}x, iou={iou:.2})",
+                            outfit.id
+                        );
+                        tracing::warn!("{msg}");
+                        warnings.push(msg);
+                    }
+                }
+            }
+            let mut o_ov_keys: Vec<_> = outfit.part_overrides.keys().collect();
+            o_ov_keys.sort();
+            for ov_id in o_ov_keys {
+                if !base_parts_by_id.contains_key(ov_id) {
+                    errors.push(format!(
+                        "outfit '{}' [part_overrides] references unknown part id '{ov_id}'",
+                        outfit.id
+                    ));
+                }
+            }
+            let mut o_pose_keys: Vec<_> = outfit.poses.keys().collect();
+            o_pose_keys.sort();
+            for pose_id in o_pose_keys {
+                if pose_id.starts_with("side_peek") {
+                    continue;
+                }
+                let rel = &outfit.poses[pose_id];
+                if let Some(tex) = assets.textures.get(rel) {
+                    if let Some((min_x, _min_y, max_x, _max_y, _area)) =
+                        measure_alpha_bbox_and_area(tex)
+                    {
+                        let left_margin = min_x as i32;
+                        let right_margin = tex.width.saturating_sub(1).saturating_sub(max_x) as i32;
+                        if (left_margin - right_margin).abs() > 16 {
+                            let msg = format!(
+                                "outfit '{}' pose '{pose_id}' asymmetric horizontal margins (left={left_margin}px, right={right_margin}px)",
+                                outfit.id
+                            );
+                            tracing::warn!("{msg}");
+                            warnings.push(msg);
+                        }
+                    }
+                }
+            }
+            let mut o_min_chin = u32::MAX;
+            let mut o_max_chin = 0u32;
+            let mut o_exprs: Vec<_> = outfit.expressions.keys().collect();
+            o_exprs.sort();
+            for ename in o_exprs {
+                let rel = &outfit.expressions[ename];
+                if let Some(tex) = assets.textures.get(rel) {
+                    if let Some((rw, rh)) = ref_dims {
+                        if (tex.width, tex.height) != (rw, rh) {
+                            errors.push(format!(
+                                "outfit '{}' expression '{}' size {}x{} mismatches canonical {}x{}",
+                                outfit.id, ename, tex.width, tex.height, rw, rh
+                            ));
+                        }
+                    }
+                    if let Some(chin_y) = measure_loaded_chin_y(tex) {
+                        o_min_chin = o_min_chin.min(chin_y);
+                        o_max_chin = o_max_chin.max(chin_y);
+                    } else {
+                        errors.push(format!(
+                            "outfit '{}' expression '{}' has no opaque pixels along center column",
+                            outfit.id, ename
+                        ));
+                    }
+                }
+            }
+            if o_min_chin != u32::MAX && o_max_chin.saturating_sub(o_min_chin) > 4 {
+                errors.push(format!(
+                    "outfit '{}' expression chin baseline drift exceeds 4px (min={o_min_chin}, max={o_max_chin})",
+                    outfit.id
+                ));
+            }
+            if let Some(theme) = &outfit.ui_theme {
+                let color_fields = [
+                    ("bubble_text", theme.bubble_text.as_deref()),
+                    ("bubble_tail_fill", theme.bubble_tail_fill.as_deref()),
+                    ("bubble_tail_border", theme.bubble_tail_border.as_deref()),
+                    ("hud_title", theme.hud_title.as_deref()),
+                    ("hud_primary", theme.hud_primary.as_deref()),
+                    ("hud_secondary", theme.hud_secondary.as_deref()),
+                    ("hud_status_active", theme.hud_status_active.as_deref()),
+                    ("hud_ctx_accent", theme.hud_ctx_accent.as_deref()),
+                    ("hud_quota_accent", theme.hud_quota_accent.as_deref()),
+                    ("accent_border", theme.accent_border.as_deref()),
+                    ("menu_tile_bg", theme.menu_tile_bg.as_deref()),
+                    ("menu_tile_hover", theme.menu_tile_hover.as_deref()),
+                    ("menu_tile_active", theme.menu_tile_active.as_deref()),
+                    ("menu_text", theme.menu_text.as_deref()),
+                    ("ring_ctx", theme.ring_ctx.as_deref()),
+                    ("ring_cache", theme.ring_cache.as_deref()),
+                    ("ring_quota", theme.ring_quota.as_deref()),
+                    ("ring_warn", theme.ring_warn.as_deref()),
+                    ("ring_crit", theme.ring_crit.as_deref()),
+                ];
+                for (field, val_opt) in color_fields {
+                    if let Some(hex) = val_opt {
+                        if parse_hex_rgba(hex).is_none() {
+                            errors.push(format!(
+                                "outfit '{}' [ui_theme].{field} invalid hex '{hex}' (expected #RRGGBB or #RRGGBBAA)",
+                                outfit.id
+                            ));
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -955,8 +1277,13 @@ pub fn run_validate_pack(pack_path: &Path) -> Result<String, String> {
         ));
     }
 
+    let warn_suffix = if warnings.is_empty() {
+        String::new()
+    } else {
+        format!(" [{} warnings: {}]", warnings.len(), warnings.join("; "))
+    };
     Ok(format!(
-        "OK: pack '{}' ({}) — {} parts, {} sit_parts, {} expressions, {} poses, {} props, {} ui textures, {} dialogue corpora ({} rules)",
+        "OK: pack '{}' ({}) — {} parts, {} sit_parts, {} expressions, {} poses, {} props, {} outfits, {} ui textures, {} dialogue corpora ({} rules){warn_suffix}",
         manifest.id,
         manifest.name,
         assets.rig.parts.len(),
@@ -964,6 +1291,7 @@ pub fn run_validate_pack(pack_path: &Path) -> Result<String, String> {
         assets.rig.expressions.len(),
         assets.rig.poses.len(),
         assets.rig.props.len(),
+        assets.rig.outfits.len(),
         ui_checked,
         validated_corpora,
         dialogue_rules,
@@ -1330,6 +1658,111 @@ mod tests {
         assert_eq!(out.get_pixel(50, 2)[3], 0);
         // Center of eye box switched cleanly to edited color
         assert_eq!(*out.get_pixel(50, 40), Rgba([240, 80, 90, 255]));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validate_pack_flags_out_of_proportion_outfit_part() {
+        let dir = std::env::temp_dir().join(format!(
+            "gemini_chan_validate_outfit_prop_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("parts")).unwrap();
+        fs::create_dir_all(dir.join("expressions")).unwrap();
+        fs::create_dir_all(dir.join("outfits/bloated/parts")).unwrap();
+
+        let icon = RgbaImage::from_pixel(32, 32, Rgba([120, 120, 220, 255]));
+        icon.save(dir.join("icon.png")).unwrap();
+
+        let mut expr = RgbaImage::from_pixel(64, 64, Rgba([0, 0, 0, 0]));
+        for y in 8..58 {
+            for x in 12..52 {
+                expr.put_pixel(x, y, Rgba([255, 220, 200, 255]));
+            }
+        }
+        expr.save(dir.join("expressions/smile.png")).unwrap();
+
+        let mut base_tail = RgbaImage::from_pixel(200, 80, Rgba([0, 0, 0, 0]));
+        for y in 20..60 {
+            for x in 10..190 {
+                base_tail.put_pixel(x, y, Rgba([150, 130, 240, 255]));
+            }
+        }
+        base_tail.save(dir.join("parts/tail.png")).unwrap();
+
+        let mut bad_tail = RgbaImage::from_pixel(200, 170, Rgba([0, 0, 0, 0]));
+        for y in 10..160 {
+            for x in 10..190 {
+                bad_tail.put_pixel(x, y, Rgba([240, 100, 180, 255]));
+            }
+        }
+        bad_tail
+            .save(dir.join("outfits/bloated/parts/tail.png"))
+            .unwrap();
+
+        fs::write(
+            dir.join("pack.toml"),
+            r#"id = "test-outfit-prop"
+name = "Test Outfit"
+version = "0.1.0"
+author = "tester"
+rig = "rig.toml"
+icon = "icon.png"
+"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.join("rig.toml"),
+            r#"version = 2
+canvas_width = 512.0
+canvas_height = 512.0
+
+[bones]
+root_pos = [256.0, 300.0]
+torso_offset = [0.0, 0.0]
+head_offset = [0.0, -40.0]
+
+[[parts]]
+id = "tail"
+texture = "parts/tail.png"
+parent = "torso"
+z_order = 10
+anchor = [0.85, 0.55]
+offset = [-24.0, 52.0]
+scale = 0.36
+anim_role = "tail"
+
+[[parts]]
+id = "head_plate"
+texture = "expressions/smile.png"
+parent = "head"
+z_order = 70
+anchor = [0.5, 0.96]
+offset = [0.0, 0.0]
+scale = 0.55
+is_expression_plate = true
+anim_role = "head"
+
+[expressions]
+smile = "expressions/smile.png"
+
+[[outfits]]
+id = "bloated"
+name = "Bloated"
+
+[outfits.parts]
+tail = "outfits/bloated/parts/tail.png"
+"#,
+        )
+        .unwrap();
+
+        let err = run_validate_pack(&dir).expect_err("bloated outfit tail must fail validation");
+        assert!(
+            err.contains("proportion out of bounds") && err.contains("tail"),
+            "unexpected error: {err}"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

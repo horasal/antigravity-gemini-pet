@@ -78,6 +78,7 @@ pub struct CutoutMoodInput {
     pub subagent_count: usize,
     pub side_peek_cursor_near: bool,
     pub farewell_progress: Option<f32>,
+    pub active_outfit: String,
 }
 
 #[derive(Debug, Clone)]
@@ -931,9 +932,8 @@ impl PuppetController {
             }
 
             let lx_target = (cursor_rel[0] / 360.0).clamp(-1.0, 1.0);
-            let ly_target = (cursor_rel[1] / 360.0).clamp(-1.0, 1.0);
             self.look_x.update(dt_raw, lx_target);
-            self.look_y.update(dt_raw, ly_target);
+            self.look_y.update(dt_raw, 0.0);
         }
 
         let squash_y = self.squash_spring.update(dt_raw, 1.0).clamp(0.80, 1.22);
@@ -1630,15 +1630,17 @@ impl PuppetController {
             } else {
                 fallback_key
             };
-            if let Some(pose) = assets.rig.poses.get(chosen_key) {
-                if let Some(tex) = assets.textures.get(&pose.texture) {
+            if let Some((pose, pose_tex_id)) =
+                assets.resolve_pose_texture(chosen_key, &self.cutout_mood.active_outfit)
+            {
+                if let Some(tex) = assets.textures.get(pose_tex_id) {
                     let s = pose.scale * base_scale;
                     let w = tex.width as f32 * s * squash_x;
                     let h = tex.height as f32 * s * squash_y;
                     let sway_rad = (self.breath_phase * 0.9).sin() * 0.018;
                     let bob_y = self.breath_phase.sin() * 1.4;
                     let quads = vec![DrawQuad {
-                        texture_id: pose.texture.clone(),
+                        texture_id: pose_tex_id.to_string(),
                         pos: [PET_ANCHOR_X + lean_x, PET_SEAT_Y - 86.0 + bob_y],
                         size: [w, h],
                         anchor: pose.anchor,
@@ -1748,53 +1750,46 @@ impl PuppetController {
             Expression::Coaxed => "shy",
             _ => expression.as_str(),
         };
+        let active_outfit = self.cutout_mood.active_outfit.as_str();
         let plate_fallback = specs
             .iter()
             .find(|p| p.is_expression_plate)
-            .map(|p| p.texture.clone());
+            .map(|p| assets.resolve_part_texture(p, active_outfit).to_string());
         let first_expr_tex = assets.rig.expressions.values().next().cloned();
         let resolve_fallback_expr = || {
             assets
-                .rig
-                .expressions
-                .get("smile")
-                .or_else(|| assets.rig.expressions.get("calm"))
-                .cloned()
+                .resolve_expression_texture("smile", active_outfit)
+                .or_else(|| assets.resolve_expression_texture("calm", active_outfit))
+                .map(str::to_string)
                 .or_else(|| plate_fallback.clone())
                 .or_else(|| first_expr_tex.clone())
                 .unwrap_or_default()
         };
         let expr_tex_id = if should_blink {
-            if let Some(blink_tex) = assets.rig.expressions.get("blink") {
-                blink_tex.clone()
+            if let Some(blink_tex) = assets.resolve_expression_texture("blink", active_outfit) {
+                blink_tex.to_string()
             } else if matches!(
                 expression,
                 Expression::Smile | Expression::Calm | Expression::Shy | Expression::Smug | Expression::Starry
             ) {
                 assets
-                    .rig
-                    .expressions
-                    .get("wink_laugh")
-                    .or_else(|| assets.rig.expressions.get(expression.as_str()))
-                    .or_else(|| assets.rig.expressions.get(fallback_key))
-                    .cloned()
+                    .resolve_expression_texture("wink_laugh", active_outfit)
+                    .or_else(|| assets.resolve_expression_texture(expression.as_str(), active_outfit))
+                    .or_else(|| assets.resolve_expression_texture(fallback_key, active_outfit))
+                    .map(str::to_string)
                     .unwrap_or_else(resolve_fallback_expr)
             } else {
                 assets
-                    .rig
-                    .expressions
-                    .get(expression.as_str())
-                    .or_else(|| assets.rig.expressions.get(fallback_key))
-                    .cloned()
+                    .resolve_expression_texture(expression.as_str(), active_outfit)
+                    .or_else(|| assets.resolve_expression_texture(fallback_key, active_outfit))
+                    .map(str::to_string)
                     .unwrap_or_else(resolve_fallback_expr)
             }
         } else {
             assets
-                .rig
-                .expressions
-                .get(expression.as_str())
-                .or_else(|| assets.rig.expressions.get(fallback_key))
-                .cloned()
+                .resolve_expression_texture(expression.as_str(), active_outfit)
+                .or_else(|| assets.resolve_expression_texture(fallback_key, active_outfit))
+                .map(str::to_string)
                 .unwrap_or_else(resolve_fallback_expr)
         };
 
@@ -1811,7 +1806,11 @@ impl PuppetController {
             .find(|p| p.is_expression_plate || p.anim_role.as_deref() == Some("head"))
             .map(|p| {
                 let s = self.part_springs.get(&p.id).map(|sp| sp.value()).unwrap_or(0.0);
-                (p.base_angle_deg + s).to_radians()
+                let base_deg = assets
+                    .rig
+                    .resolved_part_transform(p, active_outfit)
+                    .base_angle_deg;
+                (base_deg + s).to_radians()
             })
             .or_else(|| self.part_springs.get("head_plate").map(|s| s.value().to_radians()))
             .or_else(|| self.part_springs.get("head").map(|s| s.value().to_radians()))
@@ -1838,14 +1837,15 @@ impl PuppetController {
         for &idx in indices {
             let part = &specs[idx];
             let tex_id = if part.is_expression_plate {
-                &expr_tex_id
+                expr_tex_id.as_str()
             } else {
-                &part.texture
+                assets.resolve_part_texture(part, active_outfit)
             };
             let Some(tex) = assets.textures.get(tex_id) else {
                 continue;
             };
 
+            let xform = assets.rig.resolved_part_transform(part, active_outfit);
             let bone_ref = PuppetAssets::bone_origin_for(bones, part.parent);
             let (ox, oy) = if part.parent == BoneParent::Head
                 && !part.is_expression_plate
@@ -1854,11 +1854,11 @@ impl PuppetController {
                 let c = head_angle_rad.cos();
                 let s = head_angle_rad.sin();
                 (
-                    part.offset[0] * c - part.offset[1] * s,
-                    part.offset[0] * s + part.offset[1] * c,
+                    xform.offset[0] * c - xform.offset[1] * s,
+                    xform.offset[0] * s + xform.offset[1] * c,
                 )
             } else {
-                (part.offset[0], part.offset[1])
+                (xform.offset[0], xform.offset[1])
             };
             let mut rel_x = (bone_ref[0] - root_ref[0] + ox) * base_scale;
             let mut rel_y = (bone_ref[1] - root_ref[1] + oy) * base_scale;
@@ -1869,17 +1869,16 @@ impl PuppetController {
             let role_str = part.anim_role.as_deref().unwrap_or("");
             if part.parent == BoneParent::Head {
                 let lx = self.look_x.value();
-                let ly = self.look_y.value();
-                let (px, py) = match role_str {
-                    "hair_back" => (-lx * 3.0, -ly * 1.8),
-                    "hair_lock_left" | "hair_lock_right" => (lx * 0.4, ly * 0.6),
-                    "ear_left" | "ear_right" => (lx * 0.8, ly * 0.4),
-                    "head" => (lx * 3.0, ly * 2.0),
-                    "hat" | "ahoge" | "clip" => (lx * 3.2, ly * 2.1),
-                    _ => (lx * 1.8, ly * 1.4),
+                let px = match role_str {
+                    "hair_back" => -lx * 2.2,
+                    "hair_lock_left" | "hair_lock_right" => lx * 0.4,
+                    "ear_left" | "ear_right" => lx * 0.8,
+                    "head" => lx * 2.2,
+                    "hat" | "ahoge" | "clip" => lx * 2.4,
+                    _ => lx * 1.4,
                 };
                 rel_x += px + dizzy_x;
-                rel_y += py + dizzy_y + breath * 0.35 + self.work_lean_smooth * 2.2 + talk_bob;
+                rel_y += dizzy_y + breath * 0.35 + self.work_lean_smooth * 2.2 + talk_bob;
             }
             if role_str == "orbit_star" {
                 if matches!(motion, MotionStyle::WindowDropGlide { .. }) {
@@ -1901,10 +1900,10 @@ impl PuppetController {
             } else {
                 0.0
             };
-            let total_rad = (part.base_angle_deg + spring_deg).to_radians() + inherited_head_rad;
+            let total_rad = (xform.base_angle_deg + spring_deg).to_radians() + inherited_head_rad;
 
-            let sx = part.scale * base_scale * squash_x;
-            let sy = part.scale_y.unwrap_or(part.scale) * base_scale * squash_y;
+            let sx = xform.scale * base_scale * squash_x;
+            let sy = xform.scale_y * base_scale * squash_y;
             let w = tex.width as f32 * sx;
             let h = tex.height as f32 * sy;
 
@@ -1919,13 +1918,13 @@ impl PuppetController {
             };
 
             quads.push(DrawQuad {
-                texture_id: tex_id.clone(),
+                texture_id: tex_id.to_string(),
                 pos: [
                     root_screen_x + rel_x * squash_x,
                     root_screen_y + rel_y * squash_y,
                 ],
                 size: [w, h],
-                anchor: part.anchor,
+                anchor: xform.anchor,
                 angle_rad: total_rad,
                 tint: [1.0, 1.0, 1.0, 1.0],
                 hit_zone,
@@ -2008,7 +2007,7 @@ impl PuppetController {
                         let s = (target_px * pet_scale * pop)
                             / tex.width.max(tex.height).max(1) as f32;
                         quads.push(DrawQuad {
-                            texture_id: tex_id.clone(),
+                            texture_id: tex_id.to_string(),
                             pos,
                             size: [tex.width as f32 * s, tex.height as f32 * s],
                             anchor: [0.5, 0.5],
@@ -2240,14 +2239,15 @@ impl PuppetController {
         with_star: bool,
         assets: &PuppetAssets,
     ) -> Option<Vec<DrawQuad>> {
-        let pose = assets.rig.poses.get(pose_key)?;
-        let tex = assets.textures.get(&pose.texture)?;
+        let (pose, pose_tex_id) =
+            assets.resolve_pose_texture(pose_key, &self.cutout_mood.active_outfit)?;
+        let tex = assets.textures.get(pose_tex_id)?;
         let s = pose.scale * base_scale;
         let w = tex.width as f32 * s * squash_x;
         let h = tex.height as f32 * s * squash_y;
 
         let mut quads = vec![DrawQuad {
-            texture_id: pose.texture.clone(),
+            texture_id: pose_tex_id.to_string(),
             pos: [PET_ANCHOR_X, PET_SEAT_Y + y_bob],
             size: [w, h],
             anchor: pose.anchor,
@@ -2263,12 +2263,14 @@ impl PuppetController {
                 .iter()
                 .find(|p| p.anim_role.as_deref() == Some("orbit_star"))
             {
-                if let Some(star_tex) = assets.textures.get(&star_part.texture) {
+                let star_tex_id =
+                    assets.resolve_part_texture(star_part, &self.cutout_mood.active_outfit);
+                if let Some(star_tex) = assets.textures.get(star_tex_id) {
                     let orbit_x = PET_ANCHOR_X - 70.0 + self.orbit_phase.cos() * 6.0;
                     let orbit_y = PET_SEAT_Y - 105.0 + (self.orbit_phase * 1.4).sin() * 6.0;
                     let ss = star_part.scale * base_scale * 0.9;
                     quads.push(DrawQuad {
-                        texture_id: star_part.texture.clone(),
+                        texture_id: star_tex_id.to_string(),
                         pos: [orbit_x, orbit_y],
                         size: [star_tex.width as f32 * ss, star_tex.height as f32 * ss],
                         anchor: [0.5, 0.5],
@@ -2374,11 +2376,14 @@ mod tests {
                 props: HashMap::new(),
                 mesh_rig: None,
                 ui: None,
+                outfits: Vec::new(),
             },
             textures: HashMap::new(),
             sorted_part_indices: vec![0, 1, 2],
             sorted_sit_indices: Vec::new(),
             mesh_assets: None,
+            pack_source: None,
+            loaded_outfits: std::collections::HashSet::new(),
         };
 
         let mut ctrl = PuppetController::new(&assets);
@@ -2471,11 +2476,14 @@ mod tests {
                 props: HashMap::new(),
                 mesh_rig: None,
                 ui: None,
+                outfits: Vec::new(),
             },
             textures: HashMap::new(),
             sorted_part_indices: vec![0, 1],
             sorted_sit_indices: Vec::new(),
             mesh_assets: None,
+            pack_source: None,
+            loaded_outfits: std::collections::HashSet::new(),
         };
 
         let mut ctrl = PuppetController::new(&assets);
@@ -2562,11 +2570,14 @@ mod tests {
                 props: HashMap::new(),
                 mesh_rig: None,
                 ui: None,
+                outfits: Vec::new(),
             },
             textures,
             sorted_part_indices: vec![0, 1],
             sorted_sit_indices: Vec::new(),
             mesh_assets: None,
+            pack_source: None,
+            loaded_outfits: std::collections::HashSet::new(),
         };
 
         let mut ctrl = PuppetController::new(&assets);
@@ -2604,6 +2615,53 @@ mod tests {
             "hat offset must orbit laterally with head tilt (hat_x={}, head_x={})",
             hat_q.pos[0],
             head_q.pos[0]
+        );
+    }
+
+    #[test]
+    fn head_cursor_tracking_is_horizontal_only() {
+        let pack_zip = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join("packs")
+            .join("gemini-chibi.zip");
+        let src = crate::pack_source::PackSource::open(&pack_zip).expect("open gemini-chibi.zip");
+        let assets = PuppetAssets::load_from_source(&src).expect("load gemini-chibi assets");
+        let run = |cursor: [f32; 2]| {
+            let mut ctrl = PuppetController::new(&assets);
+            for _ in 0..90 {
+                ctrl.update(
+                    1.0 / 60.0,
+                    PetPosture::CornerRest,
+                    PetActivity::Idle,
+                    Expression::Smile,
+                    MotionStyle::None,
+                    cursor,
+                    0.0,
+                    &assets,
+                    1.0,
+                );
+            }
+            ctrl.draw_quads()
+                .iter()
+                .find(|q| q.texture_id == "expressions/smile.png")
+                .expect("head_plate quad")
+                .pos
+        };
+        let pos_up = run([0.0, -300.0]);
+        let pos_down = run([0.0, 300.0]);
+        assert!(
+            (pos_up[1] - pos_down[1]).abs() < 1e-4,
+            "vertical cursor must not shift head Y (up={}, down={})",
+            pos_up[1],
+            pos_down[1]
+        );
+        let pos_left = run([-300.0, 0.0]);
+        let pos_right = run([300.0, 0.0]);
+        assert!(
+            pos_right[0] > pos_left[0] + 1.0,
+            "horizontal cursor must shift head X (left={}, right={})",
+            pos_left[0],
+            pos_right[0]
         );
     }
 

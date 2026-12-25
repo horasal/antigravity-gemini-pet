@@ -135,6 +135,34 @@ velocity_gain = 0.004
   - Optional extended tool props: `paintbrush` (`drawing`), `terminal` (`running`), `beacon` (`delegating`).
 - Optional v3 `[mesh_rig]` mode: `version = 3` packs may declare `[mesh_rig]` (`rig_json`, `art_prefix`, optional `winter_rig_json` / `winter_art_prefix`, `stage_w`, `stage_h`, `target_height`) for full dense-mesh WebP rigs with per-pack seasonal outfits.
 
+### Named Outfits (`[[outfits]]`) & Per-Outfit Part Overrides
+Cutout packs may declare model-matched or manually selectable skins using `[[outfits]]` entries:
+```toml
+[[outfits]]
+id = "helium"
+name = "Helium Cat"
+match_models = ["helium"]             # Case-insensitive keywords matched in Auto mode
+
+[outfits.name_i18n]
+zh = "氦猫 (Helium)"
+en = "Helium Cat"
+
+[outfits.parts]
+torso_outfit = "outfits/helium/parts/torso_outfit.png"
+
+[outfits.part_overrides.prop_gemini_star]
+scale = 0.172                         # Optional: scale, scale_y, anchor, offset, offset_delta, base_angle_deg
+# offset_delta = [2.0, -3.0]          # Additive nudge applied to both standing & sitting rigs
+```
+- `[outfits.part_overrides.<part_id>]` supports optional `scale`, `scale_y`, `anchor`, `offset` (replaces base offset), `offset_delta` (adds to both standing & sitting base offsets without clobbering either), and `base_angle_deg`.
+
+### Assembled Proportion QA Gates
+Always inspect the **assembled** standing and sitting previews (not just concept art) and confirm:
+- Head height `H` (crown excluding ears/ahoge to chin) is **≥ 48%** of total skull-to-feet height (~1.9–2.1 heads tall).
+- Chin-to-collar/shoulder gap is **≤ 0.10 H** (minimal visible neck; head sits cleanly on collar).
+- Arm length (shoulder to fingertips) is **≤ 0.55 H** (compact rounded chibi arms).
+- For every `[[outfits]]` anatomical body part (`tail`, `torso_outfit`, `sit_body`, `arm_*`, `leg_*`, `sit_leg_*`), `validate-pack` verifies rendered width, height, aspect ratio, opaque area, and normalized silhouette IoU against the base part (warning at >15% drift or IoU < 0.50; hard error at >35% dim/aspect drift or >50% area drift), plus symmetric margins on non-`side_peek` poses.
+
 ### `[ui]` & `[ui.theme]` (Optional Skinning)
 ```toml
 [ui]

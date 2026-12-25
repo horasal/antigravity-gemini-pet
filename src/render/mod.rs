@@ -610,6 +610,40 @@ impl WgpuRenderer {
         );
     }
 
+    pub fn upload_extra_character_textures(&mut self, textures: &mut HashMap<String, LoadedTexture>) {
+        let mut uploaded = 0usize;
+        for (id, tex) in textures.iter_mut() {
+            if self.standalone_index.contains_key(id)
+                || tex.rgba.is_empty()
+                || tex.width == 0
+                || tex.height == 0
+            {
+                continue;
+            }
+            let mut rgba = std::mem::take(&mut tex.rgba);
+            for px in rgba.chunks_exact_mut(4) {
+                let p = premultiply_pixel([px[0], px[1], px[2], px[3]], false);
+                px.copy_from_slice(&p);
+            }
+            let idx = self.standalone_textures.len();
+            self.standalone_textures.push(create_gpu_texture_mipmapped_owned(
+                &self.device,
+                &self.queue,
+                &self.tex_bind_group_layout,
+                &self.sampler,
+                id,
+                tex.width,
+                tex.height,
+                rgba,
+            ));
+            self.standalone_index.insert(id.clone(), idx);
+            uploaded += 1;
+        }
+        if uploaded > 0 {
+            tracing::info!("Uploaded {} additional outfit textures", uploaded);
+        }
+    }
+
     fn ensure_ui_pixmap(&mut self, slot: usize, label: &str, pm: &CachedPixmap) {
         if let Some(existing) = &mut self.ui_textures[slot] {
             if existing.version == pm.version {

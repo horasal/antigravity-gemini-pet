@@ -224,7 +224,6 @@ struct HudTinkerState {
     until: Instant,
     hud_side: f32,
     intense: bool,
-    allow_when_hidden: bool,
 }
 
 enum IdlePlayPhase {
@@ -1143,17 +1142,7 @@ impl DaemonApp {
         }
         match self.config.resolved_hud_mode() {
             HudDisplayMode::Always => 1.0,
-            HudDisplayMode::Hidden => {
-                if self
-                    .hud_tinker
-                    .as_ref()
-                    .is_some_and(|t| t.allow_when_hidden)
-                {
-                    1.0
-                } else {
-                    0.0
-                }
-            }
+            HudDisplayMode::Hidden => 0.0,
             HudDisplayMode::Hover => {
                 if self.hud_hover_shown || self.hud_tinker.is_some() {
                     1.0
@@ -1409,7 +1398,7 @@ impl DaemonApp {
         }
     }
 
-    fn start_hud_tinker(&mut self, intense: bool, allow_when_hidden: bool, speak_event: Option<&str>) -> bool {
+    fn start_hud_tinker(&mut self, intense: bool, speak_event: Option<&str>) -> bool {
         if self.drag_active
             || self.window_fall.is_some()
             || self.agg.is_sleeping()
@@ -1440,7 +1429,6 @@ impl DaemonApp {
             until: now + dur,
             hud_side,
             intense,
-            allow_when_hidden,
         });
         self.agg.last_activity = now;
         self.agg.activity = PetActivity::Playing;
@@ -1463,9 +1451,70 @@ impl DaemonApp {
         }
         match self.config.outfit_for_pack(&self.config.active_pack) {
             OutfitSetting::Winter => true,
-            OutfitSetting::Default => false,
+            OutfitSetting::Default | OutfitSetting::Named(_) => false,
             OutfitSetting::Auto => is_winter_season(Local::now().date_naive()),
         }
+    }
+
+    fn resolve_active_outfit(&self) -> String {
+        if self.assets.rig.has_winter_outfit() {
+            return if self.is_winter_outfit() {
+                "winter".into()
+            } else {
+                "default".into()
+            };
+        }
+        if !self.assets.rig.has_named_outfits() {
+            return "default".into();
+        }
+        match self.config.outfit_for_pack(&self.config.active_pack) {
+            OutfitSetting::Default => "default".into(),
+            OutfitSetting::Named(id) => self
+                .assets
+                .rig
+                .find_outfit(&id)
+                .map(|o| o.id.clone())
+                .unwrap_or_else(|| "default".into()),
+            OutfitSetting::Winter => self
+                .assets
+                .rig
+                .find_outfit("winter")
+                .map(|o| o.id.clone())
+                .unwrap_or_else(|| "default".into()),
+            OutfitSetting::Auto => self
+                .assets
+                .rig
+                .match_outfit_for_model(&self.agg.model_short, &self.agg.model_family)
+                .map(|o| o.id.clone())
+                .unwrap_or_else(|| "default".into()),
+        }
+    }
+
+    fn sync_active_outfit(&mut self) -> bool {
+        let resolved = self.resolve_active_outfit();
+        let changed = self.agg.active_outfit != resolved;
+        if !self.puppet.is_mesh() && resolved != "default" {
+            match self.assets.ensure_outfit_loaded(&resolved) {
+                Ok(true) => {
+                    if let Some(r) = &mut self.renderer {
+                        r.upload_extra_character_textures(&mut self.assets.textures);
+                    }
+                    self.assets.release_cpu_rgba();
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    tracing::warn!("Failed to load outfit '{resolved}': {e}");
+                }
+            }
+        }
+        if changed || self.assets.rig.has_named_outfits() {
+            let merged_theme = self.assets.rig.resolved_ui_theme_for_outfit(&resolved);
+            self.ui_raster.set_theme(
+                crate::render::overlay_ui::ResolvedUiTheme::from_config(merged_theme.as_ref()),
+            );
+        }
+        self.agg.active_outfit = resolved;
+        changed
     }
 
     fn trigger_greeting_pose(&mut self) {
@@ -2286,7 +2335,52 @@ impl DaemonApp {
                 self.cancel_idle_play(Instant::now());
                 let ev = self.agg.toggle_sleep();
                 if ev == "Sleep" && self.agg.is_side_peeking() {
-                    self.snap_to_corner(false);
+                    let mut moved_to_top = false;
+                    if let (Some(hwnd), Some(side)) = (self.perched_hwnd, self.side_peek_edge) {
+                        if let Some(rect) = self.platform.tracked_window_rect(hwnd) {
+                            let sf = self
+                                .window
+                                .as_ref()
+                                .map(|w| w.scale_factor() as f32)
+                                .unwrap_or(1.0);
+                            let headroom = self.headroom_px(sf);
+                            let wa = self
+                                .platform
+                                .monitor_work_area_for_point((rect.left + rect.right) / 2, rect.top);
+                            if rect.width() >= 220 && rect.top >= wa.top + headroom {
+                                let rel_x = match side {
+                                    SideEdge::Left => 72,
+                                    SideEdge::Right => (rect.width() - 72).max(72),
+                                };
+                                self.agg.posture = PetPosture::PerchedWindow;
+                                self.side_peek_edge = None;
+                                self.side_peek_cursor_near = false;
+                                self.last_perch_rect = Some(rect);
+                                self.perch_rel_x = rel_x;
+                                self.perch_anchor_x = rel_x;
+                                self.stroll_rel_x_f = rel_x as f32;
+                                self.clear_stroll();
+                                let pet_x_phys = (PET_ANCHOR_X * sf).round() as i32;
+                                let seat_y_phys = (PET_SEAT_Y * sf).round() as i32;
+                                let raw_x = rect.left + rel_x - pet_x_phys;
+                                let raw_y = rect.top - seat_y_phys;
+                                let (cx, cy) = self.clamp_window_pos(raw_x, raw_y, sf);
+                                if let Some(win) = &self.window {
+                                    win.set_outer_position(PhysicalPosition::new(cx, cy));
+                                }
+                                let bounds = Self::pet_screen_bounds(
+                                    cx + pet_x_phys,
+                                    cy + seat_y_phys,
+                                    sf,
+                                );
+                                self.sync_perch_z_throttled(hwnd, bounds, Instant::now());
+                                moved_to_top = true;
+                            }
+                        }
+                    }
+                    if !moved_to_top {
+                        self.snap_to_corner(false);
+                    }
                 }
                 if ev == "Wake" {
                     self.puppet.trigger_bounce(-1.8);
@@ -2357,6 +2451,8 @@ impl DaemonApp {
         self.puppet = PuppetController::new(&new_assets);
         self.assets = new_assets;
         self.dialogue = new_dialogue;
+        self.agg.active_outfit.clear();
+        self.sync_active_outfit();
 
         if self.agg.is_side_peeking() && !self.assets.supports_side_peek() {
             self.snap_to_corner(false);
@@ -2643,23 +2739,6 @@ impl DaemonApp {
                     let _ = proxy.send_event(AppEvent::QuotaUpdated(q));
                 });
             }
-            TrayAction::TriggerHudEasterEgg => {
-                // Do NOT mutate/persist config.hud_mode and do NOT speak a fake QuotaRefreshed line.
-                if self.agg.is_sleeping() {
-                    self.agg.activity = PetActivity::Idle;
-                    self.agg.expression = Expression::Smile;
-                }
-                self.visible = true;
-                if let Some(w) = &self.window {
-                    w.set_visible(true);
-                }
-                let _ = self.start_hud_tinker(true, true, None);
-                self.show_custom_bubble_policy(
-                    i18n::fallback_hud_easter_egg(lang),
-                    3,
-                    BubblePolicy::Normal,
-                );
-            }
             TrayAction::SwitchPack(pack_id) => {
                 let _ = self.switch_pack(&pack_id);
             }
@@ -2668,20 +2747,29 @@ impl DaemonApp {
                     return;
                 }
                 let active_pack = self.config.active_pack.clone();
-                self.config.set_outfit_for_pack(&active_pack, outfit);
+                self.config.set_outfit_for_pack(&active_pack, outfit.clone());
                 self.save_config();
-                self.agg.active_outfit = if self.is_winter_outfit() {
-                    "winter".into()
-                } else {
-                    "default".into()
-                };
+                self.sync_active_outfit();
                 self._tray.sync_pack_menu(&self.config, lang);
                 self.puppet.trigger_bounce(-1.5);
-                self.show_custom_bubble_policy(
-                    i18n::fallback_outfit_switched(outfit, lang),
-                    4,
-                    BubblePolicy::Normal,
-                );
+                let has_model_outfits = self.assets.rig.has_named_outfits();
+                let display_name = self
+                    .assets
+                    .rig
+                    .find_outfit(&self.agg.active_outfit)
+                    .map(|o| o.display_name(lang).to_string());
+                if !self.speak("OutfitSwitched", true) {
+                    self.show_custom_bubble_policy(
+                        i18n::fallback_outfit_switched_named(
+                            &outfit,
+                            display_name.as_deref(),
+                            has_model_outfits,
+                            lang,
+                        ),
+                        4,
+                        BubblePolicy::Normal,
+                    );
+                }
             }
             TrayAction::SwitchLanguage(setting) => {
                 self.switch_language(setting);
@@ -3117,7 +3205,7 @@ impl DaemonApp {
             let roll: u8 = rand::thread_rng().gen_range(0..100);
             if !self.config.autonomous_idle_play {
                 if roll < 30 && hud_showing {
-                    let _ = self.start_hud_tinker(false, false, None);
+                    let _ = self.start_hud_tinker(false, None);
                     self.next_idle_play_at = now + Duration::from_secs(48);
                 } else if self.agg.is_perched() && roll < 65 {
                     self.stroll_target_x = None;
@@ -3157,7 +3245,7 @@ impl DaemonApp {
                 }
             } else if roll < 25 {
                 if roll < 12 && hud_showing {
-                    let _ = self.start_hud_tinker(false, false, None);
+                    let _ = self.start_hud_tinker(false, None);
                     self.next_idle_play_at = now + Duration::from_secs(48);
                 } else {
                     self.stroll_target_x = None;
@@ -4007,12 +4095,11 @@ impl DaemonApp {
             }
             _ => self.agg.expression,
         };
-        let winter_active = self.is_winter_outfit();
-        self.agg.active_outfit = if winter_active {
-            "winter".into()
-        } else {
-            "default".into()
-        };
+        let outfit_changed = self.sync_active_outfit();
+        if outfit_changed && !self.puppet.is_mesh() {
+            self.puppet.trigger_bounce(-1.2);
+        }
+        let winter_active = self.agg.active_outfit == "winter";
         let mut mesh_sync: Option<(Vec<_>, Vec<_>)> = None;
         if self.puppet.is_mesh() {
             let mesh_input = MeshBehaviorInput {
@@ -4053,6 +4140,7 @@ impl DaemonApp {
                 subagent_count: self.agg.subagent_count,
                 side_peek_cursor_near: self.side_peek_cursor_near,
                 farewell_progress,
+                active_outfit: self.agg.active_outfit.clone(),
             });
             self.puppet.update(
                 raw_dt,
@@ -4312,6 +4400,8 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
 
         self.window = Some(window);
         self.renderer = Some(renderer);
+        self.agg.active_outfit.clear();
+        self.sync_active_outfit();
         self.snap_to_corner(true);
         self.trigger_greeting_pose();
         self.speak("SessionStart", true);
@@ -4397,7 +4487,7 @@ impl ApplicationHandler<AppEvent> for DaemonApp {
                             self.puppet.trigger_mesh_override("gift", 4.2, Some("bounce"));
                         }
                         let started_tinker = self.config.resolved_hud_mode() != HudDisplayMode::Hidden
-                            && self.start_hud_tinker(true, false, Some("QuotaRefreshed"));
+                            && self.start_hud_tinker(true, Some("QuotaRefreshed"));
                         if !started_tinker && !self.agg.is_sleeping() {
                             if can_animate {
                                 self.puppet.trigger_soft_bounce(-1.8);

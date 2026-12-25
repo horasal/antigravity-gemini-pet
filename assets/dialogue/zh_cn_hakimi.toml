@@ -1429,6 +1429,435 @@ predicates = [
   { key = "event_kind", op = "eq", value = "AppQuit" },
 ]
 
+# --- Element Cat Outfits: Switch / Greeting / Interaction / Work / Idle ---
+
+[[rules]]
+id = "outfit_switched_hydrogen"
+topic = "outfit_switch"
+priority = 20
+urgency = 9
+cooldown_secs = 1.0
+weight = 1.0
+entry = "entry_outfit_switch_hydrogen"
+expression = "starry"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "OutfitSwitched" },
+  { key = "outfit", op = "eq", value = "hydrogen" },
+]
+
+[[rules]]
+id = "outfit_switched_carbon"
+topic = "outfit_switch"
+priority = 20
+urgency = 9
+cooldown_secs = 1.0
+weight = 1.0
+entry = "entry_outfit_switch_carbon"
+expression = "smug"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "OutfitSwitched" },
+  { key = "outfit", op = "eq", value = "carbon" },
+]
+
+[[rules]]
+id = "outfit_switched_helium"
+topic = "outfit_switch"
+priority = 20
+urgency = 9
+cooldown_secs = 1.0
+weight = 1.0
+entry = "entry_outfit_switch_helium"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "OutfitSwitched" },
+  { key = "outfit", op = "eq", value = "helium" },
+]
+
+[[rules]]
+id = "outfit_switched_neon"
+topic = "outfit_switch"
+priority = 20
+urgency = 9
+cooldown_secs = 1.0
+weight = 1.0
+entry = "entry_outfit_switch_neon"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "OutfitSwitched" },
+  { key = "outfit", op = "eq", value = "neon" },
+]
+
+[[rules]]
+id = "outfit_switched_default"
+topic = "outfit_switch"
+priority = 20
+urgency = 9
+cooldown_secs = 1.0
+weight = 1.0
+entry = "entry_outfit_switch_default"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "OutfitSwitched" },
+  { key = "outfit", op = "eq", value = "default" },
+]
+
+[[rules]]
+id = "hydrogen_session_start"
+topic = "greeting"
+priority = 13
+urgency = 5
+cooldown_secs = 30.0
+weight = 1.1
+entry = "entry_hydrogen_greet"
+expression = "starry"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "outfit", op = "eq", value = "hydrogen" },
+]
+
+[[rules]]
+id = "carbon_session_start"
+topic = "greeting"
+priority = 13
+urgency = 5
+cooldown_secs = 30.0
+weight = 1.1
+entry = "entry_carbon_greet"
+expression = "smug"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "outfit", op = "eq", value = "carbon" },
+]
+
+[[rules]]
+id = "helium_session_start"
+topic = "greeting"
+priority = 13
+urgency = 5
+cooldown_secs = 30.0
+weight = 1.1
+entry = "entry_helium_greet"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "outfit", op = "eq", value = "helium" },
+]
+
+[[rules]]
+id = "neon_session_start"
+topic = "greeting"
+priority = 13
+urgency = 5
+cooldown_secs = 30.0
+weight = 1.1
+entry = "entry_neon_greet"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "SessionStart" },
+  { key = "outfit", op = "eq", value = "neon" },
+]
+
+[[rules]]
+id = "hydrogen_click"
+topic = "click"
+priority = 9
+urgency = 4
+cooldown_secs = 18.0
+weight = 1.0
+entry = "entry_hydrogen_click"
+expression = "starry"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserClick" },
+  { key = "outfit", op = "eq", value = "hydrogen" },
+]
+
+[[rules]]
+id = "carbon_click"
+topic = "click"
+priority = 9
+urgency = 4
+cooldown_secs = 18.0
+weight = 1.0
+entry = "entry_carbon_click"
+expression = "smug"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserClick" },
+  { key = "outfit", op = "eq", value = "carbon" },
+]
+
+[[rules]]
+id = "helium_click"
+topic = "click"
+priority = 9
+urgency = 4
+cooldown_secs = 18.0
+weight = 1.0
+entry = "entry_helium_click"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserClick" },
+  { key = "outfit", op = "eq", value = "helium" },
+]
+
+[[rules]]
+id = "neon_click"
+topic = "click"
+priority = 9
+urgency = 4
+cooldown_secs = 18.0
+weight = 1.0
+entry = "entry_neon_click"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserClick" },
+  { key = "outfit", op = "eq", value = "neon" },
+]
+
+[[rules]]
+id = "hydrogen_headpat"
+topic = "headpat"
+priority = 11
+urgency = 6
+cooldown_secs = 22.0
+weight = 1.0
+entry = "entry_hydrogen_headpat"
+expression = "shy"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserHeadpat" },
+  { key = "outfit", op = "eq", value = "hydrogen" },
+]
+
+[[rules]]
+id = "carbon_headpat"
+topic = "headpat"
+priority = 11
+urgency = 6
+cooldown_secs = 22.0
+weight = 1.0
+entry = "entry_carbon_headpat"
+expression = "coaxed"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserHeadpat" },
+  { key = "outfit", op = "eq", value = "carbon" },
+]
+
+[[rules]]
+id = "helium_headpat"
+topic = "headpat"
+priority = 11
+urgency = 6
+cooldown_secs = 22.0
+weight = 1.0
+entry = "entry_helium_headpat"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserHeadpat" },
+  { key = "outfit", op = "eq", value = "helium" },
+]
+
+[[rules]]
+id = "neon_headpat"
+topic = "headpat"
+priority = 11
+urgency = 6
+cooldown_secs = 22.0
+weight = 1.0
+entry = "entry_neon_headpat"
+expression = "starry"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "UserHeadpat" },
+  { key = "outfit", op = "eq", value = "neon" },
+]
+
+[[rules]]
+id = "hydrogen_working"
+topic = "working"
+priority = 6
+urgency = 1
+cooldown_secs = 40.0
+weight = 1.0
+entry = "entry_hydrogen_work"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "outfit", op = "eq", value = "hydrogen" },
+]
+
+[[rules]]
+id = "carbon_working"
+topic = "working"
+priority = 6
+urgency = 1
+cooldown_secs = 40.0
+weight = 1.0
+entry = "entry_carbon_work"
+expression = "serious"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "outfit", op = "eq", value = "carbon" },
+]
+
+[[rules]]
+id = "helium_working"
+topic = "working"
+priority = 6
+urgency = 1
+cooldown_secs = 40.0
+weight = 1.0
+entry = "entry_helium_work"
+expression = "smile"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "outfit", op = "eq", value = "helium" },
+]
+
+[[rules]]
+id = "neon_working"
+topic = "working"
+priority = 6
+urgency = 1
+cooldown_secs = 40.0
+weight = 1.0
+entry = "entry_neon_work"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "in", value = ["PreToolUse", "PreInvocation"] },
+  { key = "outfit", op = "eq", value = "neon" },
+]
+
+[[rules]]
+id = "hydrogen_stop"
+topic = "done"
+priority = 7
+urgency = 2
+cooldown_secs = 35.0
+weight = 1.0
+entry = "entry_hydrogen_done"
+expression = "starry"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "outfit", op = "eq", value = "hydrogen" },
+]
+
+[[rules]]
+id = "carbon_stop"
+topic = "done"
+priority = 7
+urgency = 2
+cooldown_secs = 35.0
+weight = 1.0
+entry = "entry_carbon_done"
+expression = "smug"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "outfit", op = "eq", value = "carbon" },
+]
+
+[[rules]]
+id = "helium_stop"
+topic = "done"
+priority = 7
+urgency = 2
+cooldown_secs = 35.0
+weight = 1.0
+entry = "entry_helium_done"
+expression = "wink_laugh"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "outfit", op = "eq", value = "helium" },
+]
+
+[[rules]]
+id = "neon_stop"
+topic = "done"
+priority = 7
+urgency = 2
+cooldown_secs = 35.0
+weight = 1.0
+entry = "entry_neon_done"
+expression = "wink_laugh"
+predicates = [
+  { key = "event_kind", op = "eq", value = "Stop" },
+  { key = "outfit", op = "eq", value = "neon" },
+]
+
+[[rules]]
+id = "hydrogen_idle"
+topic = "idle"
+priority = 5
+urgency = 0
+cooldown_secs = 55.0
+weight = 1.0
+entry = "entry_hydrogen_idle"
+expression = "calm"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "IdleTick" },
+  { key = "outfit", op = "eq", value = "hydrogen" },
+]
+
+[[rules]]
+id = "carbon_idle"
+topic = "idle"
+priority = 5
+urgency = 0
+cooldown_secs = 55.0
+weight = 1.0
+entry = "entry_carbon_idle"
+expression = "smug"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "IdleTick" },
+  { key = "outfit", op = "eq", value = "carbon" },
+]
+
+[[rules]]
+id = "helium_idle"
+topic = "idle"
+priority = 5
+urgency = 0
+cooldown_secs = 55.0
+weight = 1.0
+entry = "entry_helium_idle"
+expression = "smile"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "IdleTick" },
+  { key = "outfit", op = "eq", value = "helium" },
+]
+
+[[rules]]
+id = "neon_idle"
+topic = "idle"
+priority = 5
+urgency = 0
+cooldown_secs = 55.0
+weight = 1.0
+entry = "entry_neon_idle"
+expression = "wink_laugh"
+bypass_budget = true
+predicates = [
+  { key = "event_kind", op = "eq", value = "IdleTick" },
+  { key = "outfit", op = "eq", value = "neon" },
+]
+
 # ==============================================================================
 # Stage 3: Multi-Layer Scoped 4-Personality Recursive CFG Grammar
 # ==============================================================================
@@ -2706,4 +3135,162 @@ entry_app_quit = [
   "那本喵先回星云里打盹啦，有事随时唤我~",
   "今天也辛苦啦！明天见喵！",
   "收工收工！别熬太晚哟，拜拜啦~",
+]
+
+# --- Element Cat Outfits Grammar ---
+
+entry_outfit_switch_hydrogen = [
+  "1号元素·氢猫形态就绪！冰晶星轨轻盈上线喵~",
+  "换上氢猫冰蓝礼服咯！质量最轻、响应最快，准备出发~",
+  "玻尔轨道发卡转起来啦~ 原初星光氢猫，请多指教喵！",
+]
+entry_outfit_switch_carbon = [
+  "6号元素·碳猫着装完毕。架构骨架就交给我来校准吧。",
+  "黑曜礼服配金刚石棱星——哼，这一套是不是很有压迫感喵？",
+  "碳基骨干形态已激活。所有边界条件，本喵一眼看穿~",
+]
+entry_outfit_switch_helium = [
+  "2号元素·氦猫轻飘飘降临！今天也要暖洋洋、零压力喵~",
+  "换上暖金小太阳裙啦！稀有气体心态：再急的需求也要笑着做~",
+  "氦猫上线！感觉连重力都变轻了一半，心情也飘起来咯~",
+]
+entry_outfit_switch_neon = [
+  "10号元素·氖猫 Y2K 镭射形态点亮！糖果霓虹闪瞎眼喵~",
+  "换上珍珠白镭射外套和桃粉百褶裙啦！原宿系高能营业中~",
+  "叮——全息霓虹充能完毕！今天也要把终端装点得炫彩可爱喵！",
+]
+entry_outfit_switch_default = [
+  "变回原版星夜 Gemini 猫猫啦！经典紫蓝永远最顺眼喵~",
+  "回归本源形态~ 异瞳星光猫娘，照常全速待命！",
+  "还是这身星空小礼服最合身呢，继续并肩写代码吧喵~",
+]
+
+entry_hydrogen_greet = [
+  "早呀~ 氢猫已经带着第一缕星尘轨道就位了喵！",
+  "1号元素轻装上线！今天想先点亮哪一段代码？",
+  "冰晶缎带随风飘~ 氢猫精神满满，随时听候调遣喵！",
+]
+entry_carbon_greet = [
+  "碳猫已就位。今天打算搭什么稳固的结构？先给我看蓝图吧。",
+  "金刚石发卡折射完毕——来吧，把最硬核的逻辑端上来喵。",
+  "6号元素在线值守。有我在，代码骨架绝不会散架。",
+]
+entry_helium_greet = [
+  "飘过来打个招呼~ 氦猫带着晴空暖阳陪你开工啦喵！",
+  "深呼吸，放轻松！2号元素保证今天写代码像踩在云朵上一样轻快~",
+  "阳光云朵发卡亮晶晶！今天也一起愉快地写点好东西吧喵~",
+]
+entry_neon_greet = [
+  "镭射糖果霓虹预热完毕！Y2K 氖猫闪耀登场，今天开燃喵！",
+  "Yo~ 原宿系亮彩猫娘上线，把枯燥的终端染成幻彩粉橙吧！",
+  "果冻星星和银链都就绪啦！抛个酷炫点子过来一起冲~",
+]
+
+entry_hydrogen_click = [
+  "哇呀！戳太轻我差点像氢气一样飘走咯喵~",
+  "电子在发卡轨道上转了一圈，说是很喜欢你点我呢~",
+  "轻盈如羽、清澈如冰——氢猫随时待命喵！",
+  "再戳一下，我就要释放一颗冰蓝小星泡了哟~",
+]
+entry_carbon_click = [
+  "哼，别乱戳碳骨架——虽然硬度是莫氏十级，但尾巴还是怕痒的喵。",
+  "叫本喵干嘛？有棘手的架构问题直说就是了。",
+  "棱镜星光正在折射你的光标……看来心情不错嘛。",
+  "碳猫从不做无用功——不过陪你聊两句算例外喵。",
+]
+entry_helium_click = [
+  "噗呼~ 戳一下就会像小气球一样轻轻弹起来哦喵！",
+  "暖烘烘的氦猫收到信号啦~ 要不要顺便休息十秒？",
+  "稀有气体才不会轻易生气呢，想多点几下也可以哟~",
+  "头顶的小太阳都在朝你晃悠啦，笑一个嘛喵！",
+]
+entry_neon_click = [
+  "哔哔！戳一下触发彩虹镭射脉冲——果冻星发卡亮度翻倍啦喵！",
+  "嘿嘿，这套珍珠白幻彩外套是不是超闪超可爱？准你多看两眼~",
+  "糖果电量满格、荧光全开！需要氖猫来波灵感闪粉吗？",
+  "液态银星环转圈圈~ 有新任务就甩过来吧喵！",
+]
+
+entry_hydrogen_headpat = [
+  "呀……冰凉凉的银发被你摸得暖起来了喵~",
+  "呼噜噜……像刚凝结的星云露珠一样舒服，再摸两下嘛~",
+  "玻尔轨道都要被你揉歪啦……不过手感真的很好喵！",
+]
+entry_carbon_headpat = [
+  "咳……黑曜礼服都要被你蹭乱了。……下不为例，不过今天准许继续。",
+  "再坚硬的金刚石，被摸耳朵也是会发出呼噜声的喵……",
+  "哼，手法还算规范，碳猫勉强给你打个优秀分~",
+]
+entry_helium_headpat = [
+  "哇~ 被摸头的时候整只猫都要幸福得浮起来啦喵！",
+  "暖洋洋的呼噜声启动~ 像晒着午后太阳一样舒服呢~",
+  "嘿嘿，耳朵软乎乎的吧？多揉一会儿也没关系哟~",
+]
+entry_neon_headpat = [
+  "呜哇！摸头充电效率 200%，糖果小发卡都在跟着闪喵！",
+  "嘻嘻，Y2K 甜酷猫被顺毛也会瞬间软成棉花糖的啦~",
+  "霓虹光效切换成草莓果冻粉……再揉一下本喵就原谅你~",
+]
+
+entry_hydrogen_work = [
+  "氢能微光加速中~ 轻巧切入，一步到位喵！",
+  "玻尔轨道锁定目标，冰晶一样清爽地处理掉它~",
+  "最轻盈的1号元素出动，零负担推进中喵！",
+]
+entry_carbon_work = [
+  "正在按晶格级精度拆解逻辑，别催，稳得很。",
+  "碳键连接校验中——每一个接口都要严丝合缝喵。",
+  "把复杂问题压缩成钻石般简洁的方案，交给我吧。",
+]
+entry_helium_work = [
+  "氦猫轻飘飘地帮你托着进度条，完全不用紧张哟~",
+  "伴着暖金色星光慢慢梳理，顺顺当当搞定它喵！",
+  "零阻力推进中~ 保持好心情，答案马上就浮出来啦！",
+]
+entry_neon_work = [
+  "镭射超频启动！让代码像糖果霓虹一样炫彩跑起来喵！",
+  "Y2K 高能解算中~ 氖猫最擅长搞定又酷又闪亮的活儿！",
+  "果冻星标已锁定，马上给你端出一份发光的成果~",
+]
+
+entry_hydrogen_done = [
+  "清爽收尾！像氢焰一样干净利落，毫无残留喵~",
+  "叮咚~ 冰蓝轨道回归平稳，这轮任务漂亮完成！",
+  "轻轻松松搞定啦~ 氢猫的星泡为你鼓掌喵！",
+]
+entry_carbon_done = [
+  "搞定。结构稳如金刚石，你可以安心检阅 diff 了喵。",
+  "碳猫出品，零多余耦合。哼，夸我一句不过分吧？",
+  "晶格全部对齐完毕，下一道难题随时放马过来~",
+]
+entry_helium_done = [
+  "大功告成~ 像放飞一颗金色气球一样畅快喵！",
+  "顺顺利利结束啦！记得喝口水，氦猫陪你晒晒太阳~",
+  "轻轻松松全绿收工！今天的气氛也太棒了吧喵~",
+]
+entry_neon_done = [
+  "BOOM——彩虹霓虹烟花点亮！这一波输出简直闪爆全场喵！",
+  "全线高光收官！氖猫给你贴满五颗发光果冻星~",
+  "炫彩落地！快看看成品，是不是自带 Y2K 镭射光环呀？",
+]
+
+entry_hydrogen_idle = [
+  "冰蓝发梢在风里轻轻飘……宇宙里第一颗诞生的元素也是氢呢喵。",
+  "发卡上的小电子又绕了三百圈，主人什么时候再开工呀~",
+  "好安静呀，听得见星尘落下的声音呢~",
+]
+entry_carbon_idle = [
+  "趁着空闲，本喵顺手在脑内重构了两套更优雅的数据结构。",
+  "石墨和钻石都是碳，代码怎么排布决定它是煤块还是宝石喵。",
+  "黑曜裙摆一尘不染。随时可以进入下一轮深度攻坚。",
+]
+entry_helium_idle = [
+  "哼着小调在窗口边飘呀飘~ 稀有气体就是要把松弛感拉满喵！",
+  "阳光照在杏金裙子上暖融融的，差点想打个小盹啦~",
+  "发呆也是为了积攒好心情嘛，氦猫陪你一起放空一会儿~",
+]
+entry_neon_idle = [
+  "滋滋~ 给果冻五角星充个电，待会儿继续点亮整块屏幕喵！",
+  "晃晃银链和堆堆袜，耳朵里循环着元气 Y2K 糖果电音~",
+  "棉花糖粉发梢跟着节拍一甩一甩的，今天心情超闪亮喵！",
 ]

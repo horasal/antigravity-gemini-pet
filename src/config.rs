@@ -23,13 +23,53 @@ impl HudDisplayMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum OutfitSetting {
     #[default]
     Auto,
     Default,
     Winter,
+    Named(String),
+}
+
+impl OutfitSetting {
+    pub fn from_str_id(raw: &str) -> Self {
+        let norm = raw.trim().to_ascii_lowercase();
+        match norm.as_str() {
+            "" | "auto" => Self::Auto,
+            "default" => Self::Default,
+            "winter" => Self::Winter,
+            _ => Self::Named(norm),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Auto => "auto",
+            Self::Default => "default",
+            Self::Winter => "winter",
+            Self::Named(id) => id.as_str(),
+        }
+    }
+}
+
+impl Serialize for OutfitSetting {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for OutfitSetting {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let s = String::deserialize(deserializer)?;
+        Ok(Self::from_str_id(&s))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -246,8 +286,8 @@ impl AppConfig {
     pub fn outfit_for_pack(&self, pack_id: &str) -> OutfitSetting {
         self.pack_outfits
             .get(pack_id)
-            .copied()
-            .or(self.outfit)
+            .cloned()
+            .or_else(|| self.outfit.clone())
             .unwrap_or(OutfitSetting::Auto)
     }
 
@@ -393,6 +433,15 @@ mod tests {
         let reloaded: AppConfig = toml::from_str(&saved).unwrap();
         assert_eq!(reloaded.outfit_for_pack("winter-sample-pack"), OutfitSetting::Winter);
         assert_eq!(reloaded.outfit_for_pack("gemini-chibi"), OutfitSetting::Auto);
+
+        cfg.set_outfit_for_pack("gemini-chibi", OutfitSetting::Named("neon".into()));
+        let saved_named = toml::to_string_pretty(&cfg).unwrap();
+        assert!(saved_named.contains("neon"));
+        let reloaded_named: AppConfig = toml::from_str(&saved_named).unwrap();
+        assert_eq!(
+            reloaded_named.outfit_for_pack("gemini-chibi"),
+            OutfitSetting::Named("neon".into())
+        );
     }
 
     #[test]

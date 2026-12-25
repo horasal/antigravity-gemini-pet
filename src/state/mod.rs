@@ -977,7 +977,7 @@ impl FactAggregator {
                 }
             }
         }
-        if active_run_fresh || self.run_phase == RunPhase::WaitingInput {
+        if active_run_fresh || self.run_phase == RunPhase::WaitingInput || self.is_side_peeking() {
             return None;
         }
         if self.activity == PetActivity::Idle && idle >= idle_sleep_secs * 0.75 {
@@ -1699,5 +1699,22 @@ mod tests {
         assert_eq!(agg.activity, PetActivity::Working);
 
         assert_eq!(parse_reset_minutes("<1m"), Some(1));
+    }
+
+    #[test]
+    fn side_peek_does_not_auto_sleep() {
+        let mut agg = FactAggregator::new();
+        agg.posture = PetPosture::SidePeekLeft;
+        agg.activity = PetActivity::Idle;
+        agg.expression = Expression::Smile;
+        agg.last_activity = Instant::now() - Duration::from_secs(600);
+
+        assert!(agg.tick_timers(240.0).is_none());
+        assert_eq!(agg.activity, PetActivity::Idle);
+        assert_ne!(agg.expression, Expression::Drowsy);
+
+        agg.posture = PetPosture::CornerRest;
+        assert_eq!(agg.tick_timers(240.0).as_deref(), Some("Sleep"));
+        assert_eq!(agg.activity, PetActivity::Sleeping);
     }
 }

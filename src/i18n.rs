@@ -409,11 +409,14 @@ pub fn side_peek_hint_label(locked: bool, lang: Lang) -> &'static str {
 #[derive(Debug, Clone, Copy)]
 pub struct TrayStrings {
     pub pack_submenu: &'static str,
+    pub settings_submenu: &'static str,
     pub default_pack: &'static str,
     pub pack_use_this: &'static str,
     pub pack_active_now: &'static str,
     pub outfit_auto: &'static str,
+    pub outfit_auto_model: &'static str,
     pub outfit_default: &'static str,
+    pub outfit_original: &'static str,
     pub outfit_winter: &'static str,
     pub lang_submenu: &'static str,
     pub lang_auto: &'static str,
@@ -436,7 +439,6 @@ pub struct TrayStrings {
     pub focus_agy: &'static str,
     pub sleep_wake: &'static str,
     pub refresh_quota: &'static str,
-    pub hud_easter: &'static str,
     pub reload_dialogue: &'static str,
     pub quit: &'static str,
 }
@@ -444,12 +446,15 @@ pub struct TrayStrings {
 pub fn tray_strings(lang: Lang) -> TrayStrings {
     match lang {
         Lang::Zh => TrayStrings {
-            pack_submenu: "切换角色包",
+            pack_submenu: "切换角色 / 装扮",
+            settings_submenu: "设置",
             default_pack: "默认角色包",
             pack_use_this: "切换到此角色包",
             pack_active_now: "当前已启用",
             outfit_auto: "装扮：自动 (节日/冬装)",
+            outfit_auto_model: "装扮：自动 (跟随当前模型)",
             outfit_default: "装扮：日常服",
+            outfit_original: "原版",
             outfit_winter: "装扮：冬季棉袄",
             lang_submenu: "语言 / Language",
             lang_auto: "跟随系统 (Auto)",
@@ -472,17 +477,19 @@ pub fn tray_strings(lang: Lang) -> TrayStrings {
             focus_agy: "唤起 Antigravity",
             sleep_wake: "休眠 / 唤醒",
             refresh_quota: "刷新配额 (agy)",
-            hud_easter: "✨ 调试校准 HUD 彩蛋 (5h)",
             reload_dialogue: "重载吐槽词库",
             quit: "退出桌面宠物",
         },
         Lang::En => TrayStrings {
-            pack_submenu: "Character Pack",
+            pack_submenu: "Character & Outfit",
+            settings_submenu: "Settings",
             default_pack: "Default (gemini-chan)",
             pack_use_this: "Switch to This Pack",
             pack_active_now: "Active Pack",
             outfit_auto: "Outfit: Auto (Seasonal)",
+            outfit_auto_model: "Outfit: Auto (Follow Model)",
             outfit_default: "Outfit: Everyday",
+            outfit_original: "Original",
             outfit_winter: "Outfit: Festive Winter",
             lang_submenu: "语言 / Language",
             lang_auto: "Auto (System)",
@@ -505,7 +512,6 @@ pub fn tray_strings(lang: Lang) -> TrayStrings {
             focus_agy: "Open Antigravity",
             sleep_wake: "Sleep / Wake",
             refresh_quota: "Refresh Quota (agy)",
-            hud_easter: "✨ HUD Calibration Test (5h)",
             reload_dialogue: "Reload Dialogue",
             quit: "Quit gemini-chan",
         },
@@ -566,13 +572,6 @@ pub fn fallback_rescan_packs(count: usize, lang: Lang) -> String {
     match lang {
         Lang::Zh => format!("已重新扫描角色包（共 {count} 个）。"),
         Lang::En => format!("Rescanned packs ({count} found)."),
-    }
-}
-
-pub fn fallback_hud_easter_egg(lang: Lang) -> &'static str {
-    match lang {
-        Lang::Zh => "HUD 动画演示完成。",
-        Lang::En => "HUD animation test complete.",
     }
 }
 
@@ -671,14 +670,44 @@ pub fn fallback_lang_switched(lang: Lang) -> &'static str {
     }
 }
 
-pub fn fallback_outfit_switched(outfit: crate::config::OutfitSetting, lang: Lang) -> &'static str {
+pub fn fallback_outfit_switched_named(
+    outfit: &crate::config::OutfitSetting,
+    display_name: Option<&str>,
+    has_model_outfits: bool,
+    lang: Lang,
+) -> String {
+    use crate::config::OutfitSetting;
     match (lang, outfit) {
-        (Lang::Zh, crate::config::OutfitSetting::Auto) => "已切换为自动季节装扮。",
-        (Lang::Zh, crate::config::OutfitSetting::Default) => "已换回日常服。",
-        (Lang::Zh, crate::config::OutfitSetting::Winter) => "已换上冬季棉袄！",
-        (Lang::En, crate::config::OutfitSetting::Auto) => "Outfit set to seasonal auto.",
-        (Lang::En, crate::config::OutfitSetting::Default) => "Switched to everyday outfit.",
-        (Lang::En, crate::config::OutfitSetting::Winter) => "Switched to festive winter outfit!",
+        (Lang::Zh, OutfitSetting::Auto) if has_model_outfits => {
+            if let Some(name) = display_name {
+                format!("已开启自动跟随模型换装（当前：{name}）。")
+            } else {
+                "已开启自动跟随当前模型换装！".into()
+            }
+        }
+        (Lang::Zh, OutfitSetting::Auto) => "已切换为自动季节装扮。".into(),
+        (Lang::Zh, OutfitSetting::Default) if has_model_outfits => "已换回原版装扮。".into(),
+        (Lang::Zh, OutfitSetting::Default) => "已换回日常服。".into(),
+        (Lang::Zh, OutfitSetting::Winter) => "已换上冬季棉袄！".into(),
+        (Lang::Zh, OutfitSetting::Named(id)) => {
+            format!("已换上「{}」装扮！", display_name.unwrap_or(id.as_str()))
+        }
+        (Lang::En, OutfitSetting::Auto) if has_model_outfits => {
+            if let Some(name) = display_name {
+                format!("Outfit set to follow active model (now: {name}).")
+            } else {
+                "Outfit set to follow active model!".into()
+            }
+        }
+        (Lang::En, OutfitSetting::Auto) => "Outfit set to seasonal auto.".into(),
+        (Lang::En, OutfitSetting::Default) if has_model_outfits => {
+            "Switched back to original outfit.".into()
+        }
+        (Lang::En, OutfitSetting::Default) => "Switched to everyday outfit.".into(),
+        (Lang::En, OutfitSetting::Winter) => "Switched to festive winter outfit!".into(),
+        (Lang::En, OutfitSetting::Named(id)) => {
+            format!("Switched to {} outfit!", display_name.unwrap_or(id.as_str()))
+        }
     }
 }
 

@@ -605,6 +605,18 @@ impl OverlayUiRasterizer {
         self.last_hud_key = None;
     }
 
+    pub fn set_theme(&mut self, theme: ResolvedUiTheme) {
+        if self.skin.theme != theme {
+            self.skin.theme = theme;
+            self.bubble_frame_cache = None;
+            self.bubble_cache = None;
+            self.menu_cache = None;
+            self.hud_cache = None;
+            self.last_hud_key = None;
+            self.perch_hint_cache = None;
+        }
+    }
+
     pub fn theme(&self) -> &ResolvedUiTheme {
         &self.skin.theme
     }

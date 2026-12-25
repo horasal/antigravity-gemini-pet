@@ -4,9 +4,9 @@ pub mod spring;
 
 use crate::pack_source::PackSource;
 use crate::puppet::mesh_rig::MeshRigAssets;
-use crate::rig_schema::{BoneParent, BonesConfig, PartSpec, RigConfig};
+use crate::rig_schema::{BoneParent, BonesConfig, PartSpec, PoseSpec, RigConfig};
 use image::RgbaImage;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub const WINDOW_W: f64 = 600.0;
 pub const WINDOW_H: f64 = 400.0;
@@ -110,6 +110,8 @@ pub struct PuppetAssets {
     pub sorted_part_indices: Vec<usize>,
     pub sorted_sit_indices: Vec<usize>,
     pub mesh_assets: Option<MeshRigAssets>,
+    pub pack_source: Option<PackSource>,
+    pub loaded_outfits: HashSet<String>,
 }
 
 impl PuppetAssets {
@@ -131,6 +133,8 @@ impl PuppetAssets {
                 sorted_part_indices: Vec::new(),
                 sorted_sit_indices: Vec::new(),
                 mesh_assets: Some(mesh_assets),
+                pack_source: Some(pack.clone()),
+                loaded_outfits: HashSet::new(),
             });
         }
 
@@ -170,7 +174,95 @@ impl PuppetAssets {
             sorted_part_indices,
             sorted_sit_indices,
             mesh_assets: None,
+            pack_source: Some(pack.clone()),
+            loaded_outfits: HashSet::new(),
         })
+    }
+
+    /// Lazily loads textures referenced by a named cutout outfit so startup stays fast and VRAM stays lean.
+    /// Returns `Ok(true)` if new textures were loaded and need GPU upload.
+    pub fn ensure_outfit_loaded(&mut self, outfit_id: &str) -> Result<bool, String> {
+        if outfit_id.is_empty()
+            || outfit_id.eq_ignore_ascii_case("default")
+            || self.loaded_outfits.contains(outfit_id)
+        {
+            return Ok(false);
+        }
+        let Some(spec) = self.rig.find_outfit(outfit_id).cloned() else {
+            return Ok(false);
+        };
+        let Some(pack) = self.pack_source.as_ref() else {
+            return Ok(false);
+        };
+        let mut newly_loaded = false;
+        let mut load_rel = |rel: &str| -> Result<(), String> {
+            if !self.textures.contains_key(rel) {
+                let img = pack.load_rgba_image(rel)?;
+                self.textures.insert(
+                    rel.to_string(),
+                    LoadedTexture::from_rgba_image(rel.to_string(), img),
+                );
+                newly_loaded = true;
+            }
+            Ok(())
+        };
+        for rel in spec.parts.values() {
+            load_rel(rel)?;
+        }
+        for rel in spec.expressions.values() {
+            load_rel(rel)?;
+        }
+        for rel in spec.poses.values() {
+            load_rel(rel)?;
+        }
+        self.loaded_outfits.insert(spec.id);
+        Ok(newly_loaded)
+    }
+
+    pub fn resolve_part_texture<'a>(&'a self, part: &'a PartSpec, outfit_id: &str) -> &'a str {
+        if !outfit_id.is_empty() && !outfit_id.eq_ignore_ascii_case("default") {
+            if let Some(ov) = self
+                .rig
+                .find_outfit(outfit_id)
+                .and_then(|o| o.parts.get(&part.id))
+            {
+                if self.textures.contains_key(ov.as_str()) {
+                    return ov.as_str();
+                }
+            }
+        }
+        &part.texture
+    }
+
+    pub fn resolve_expression_texture<'a>(&'a self, expr_key: &str, outfit_id: &str) -> Option<&'a str> {
+        if !outfit_id.is_empty() && !outfit_id.eq_ignore_ascii_case("default") {
+            if let Some(ov) = self
+                .rig
+                .find_outfit(outfit_id)
+                .and_then(|o| o.expressions.get(expr_key))
+            {
+                if self.textures.contains_key(ov.as_str()) {
+                    return Some(ov.as_str());
+                }
+            }
+        }
+        self.rig.expressions.get(expr_key).map(String::as_str)
+    }
+
+    pub fn resolve_pose_texture<'a>(&'a self, pose_key: &str, outfit_id: &str) -> Option<(&'a PoseSpec, &'a str)> {
+        let pose = self.rig.poses.get(pose_key)?;
+        if !outfit_id.is_empty() && !outfit_id.eq_ignore_ascii_case("default") {
+            if let Some(ov) = self
+                .rig
+                .find_outfit(outfit_id)
+                .and_then(|o| o.poses.get(pose_key))
+            {
+                if self.textures.contains_key(ov.as_str()) {
+                    return Some((pose, ov.as_str()));
+                }
+            }
+        }
+        Some((pose, pose.texture.as_str()))
     }
 
     pub fn bone_origin_for(bones: &BonesConfig, parent: BoneParent) -> [f32; 2] {

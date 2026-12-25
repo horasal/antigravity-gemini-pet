@@ -25,11 +25,33 @@ pub enum TrayAction {
     FocusAntigravity,
     ToggleSleep,
     RefreshQuota,
-    TriggerHudEasterEgg,
     SwitchPack(String),
     SwitchPackOutfit(String, OutfitSetting),
     SwitchLanguage(LangSetting),
     Quit,
+}
+
+enum OutfitMenuLabel {
+    SeasonalAuto,
+    SeasonalDefault,
+    SeasonalWinter,
+    ModelAuto,
+    OriginalDefault,
+    Named(crate::rig_schema::OutfitSpec),
+}
+
+impl OutfitMenuLabel {
+    fn text(&self, lang: Lang) -> String {
+        let s = tray_strings(lang);
+        match self {
+            Self::SeasonalAuto => s.outfit_auto.to_string(),
+            Self::SeasonalDefault => s.outfit_default.to_string(),
+            Self::SeasonalWinter => s.outfit_winter.to_string(),
+            Self::ModelAuto => s.outfit_auto_model.to_string(),
+            Self::OriginalDefault => s.outfit_original.to_string(),
+            Self::Named(spec) => spec.display_name(lang).to_string(),
+        }
+    }
 }
 
 enum PackMenuEntry {
@@ -41,13 +63,14 @@ enum PackMenuEntry {
         manifest: PackManifest,
         submenu: Submenu,
         activate_item: MenuItem,
-        outfit_items: [(OutfitSetting, MenuItem); 3],
+        outfit_items: Vec<(OutfitSetting, OutfitMenuLabel, MenuItem)>,
     },
 }
 
 pub struct TrayHandle {
     _tray: TrayIcon,
     pack_submenu: Submenu,
+    settings_submenu: Submenu,
     hud_submenu: Submenu,
     lang_submenu: Submenu,
     pack_entries: Vec<PackMenuEntry>,
@@ -67,7 +90,6 @@ pub struct TrayHandle {
     item_focus: MenuItem,
     item_sleep: MenuItem,
     item_quota: MenuItem,
-    item_easter: MenuItem,
     item_reload: MenuItem,
     item_quit: MenuItem,
 }
@@ -172,16 +194,12 @@ impl TrayHandle {
                     };
                     activate_item.set_text(act_label);
                     let current_outfit = config.outfit_for_pack(&manifest.id);
-                    for (opt, item) in outfit_items {
-                        let base = match opt {
-                            OutfitSetting::Auto => s.outfit_auto,
-                            OutfitSetting::Default => s.outfit_default,
-                            OutfitSetting::Winter => s.outfit_winter,
-                        };
+                    for (opt, lbl, item) in outfit_items {
+                        let base = lbl.text(lang);
                         let label = if *opt == current_outfit {
                             format!("✓ {base}")
                         } else {
-                            base.to_string()
+                            base
                         };
                         item.set_text(label);
                     }
@@ -200,6 +218,7 @@ impl TrayHandle {
         let s = tray_strings(lang);
         let _ = self._tray.set_tooltip(Some(tray_tooltip(active_display_name, lang)));
         self.pack_submenu.set_text(s.pack_submenu);
+        self.settings_submenu.set_text(s.settings_submenu);
         self.lang_submenu.set_text(s.lang_submenu);
         if let Some(empty) = &self.pack_empty_item {
             empty.set_text(s.default_pack);
@@ -233,7 +252,6 @@ impl TrayHandle {
         self.item_focus.set_text(s.focus_agy);
         self.item_sleep.set_text(s.sleep_wake);
         self.item_quota.set_text(s.refresh_quota);
-        self.item_easter.set_text(s.hud_easter);
         self.item_reload.set_text(s.reload_dialogue);
         self.item_quit.set_text(s.quit);
     }
@@ -268,7 +286,6 @@ pub fn init_tray(
     let id_focus = MenuId::new("focus_agy");
     let id_sleep = MenuId::new("toggle_sleep");
     let id_quota = MenuId::new("refresh_quota");
-    let id_easter = MenuId::new("trigger_hud_easter_egg");
     let id_lang_auto = MenuId::new("lang:auto");
     let id_lang_zh = MenuId::new("lang:zh");
     let id_lang_en = MenuId::new("lang:en");
@@ -404,30 +421,34 @@ pub fn init_tray(
     let item_focus = MenuItem::with_id(id_focus.clone(), s.focus_agy, true, None);
     let item_sleep = MenuItem::with_id(id_sleep.clone(), s.sleep_wake, true, None);
     let item_quota = MenuItem::with_id(id_quota.clone(), s.refresh_quota, true, None);
-    let item_easter = MenuItem::with_id(id_easter.clone(), s.hud_easter, true, None);
     let item_reload = MenuItem::with_id(id_reload.clone(), s.reload_dialogue, true, None);
     let item_quit = MenuItem::with_id(id_quit.clone(), s.quit, true, None);
 
+    let settings_submenu = Submenu::new(s.settings_submenu, true);
+    let _ = settings_submenu.append(&hud_submenu);
+    let _ = settings_submenu.append(&lang_submenu);
+    let _ = settings_submenu.append(&PredefinedMenuItem::separator());
+    let _ = settings_submenu.append(&chk_top);
+    let _ = settings_submenu.append(&chk_perch);
+    let _ = settings_submenu.append(&chk_follow);
+    let _ = settings_submenu.append(&chk_stay_put);
+    let _ = settings_submenu.append(&PredefinedMenuItem::separator());
+    let _ = settings_submenu.append(&chk_mute_bubbles);
+    let _ = settings_submenu.append(&chk_privacy);
+    let _ = settings_submenu.append(&chk_click_through);
+    let _ = settings_submenu.append(&PredefinedMenuItem::separator());
+    let _ = settings_submenu.append(&item_quota);
+    let _ = settings_submenu.append(&item_rescan_packs);
+    let _ = settings_submenu.append(&item_reload);
+
     let menu = Menu::new();
-    let _ = menu.append(&item_vis);
-    let _ = menu.append(&chk_top);
-    let _ = menu.append(&hud_submenu);
-    let _ = menu.append(&chk_mute_bubbles);
-    let _ = menu.append(&chk_privacy);
-    let _ = menu.append(&chk_click_through);
-    let _ = menu.append(&chk_perch);
-    let _ = menu.append(&chk_follow);
-    let _ = menu.append(&chk_stay_put);
-    let _ = menu.append(&item_corner);
     let _ = menu.append(&pack_submenu);
-    let _ = menu.append(&item_rescan_packs);
-    let _ = menu.append(&lang_submenu);
+    let _ = menu.append(&settings_submenu);
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&item_focus);
+    let _ = menu.append(&item_vis);
     let _ = menu.append(&item_sleep);
-    let _ = menu.append(&item_quota);
-    let _ = menu.append(&item_easter);
-    let _ = menu.append(&item_reload);
+    let _ = menu.append(&item_corner);
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&item_quit);
 
@@ -478,8 +499,6 @@ pub fn init_tray(
             Some(TrayAction::ToggleSleep)
         } else if ev.id == id_quota {
             Some(TrayAction::RefreshQuota)
-        } else if ev.id == id_easter {
-            Some(TrayAction::TriggerHudEasterEgg)
         } else if ev.id == id_lang_auto {
             Some(TrayAction::SwitchLanguage(LangSetting::Auto))
         } else if ev.id == id_lang_zh {
@@ -491,14 +510,9 @@ pub fn init_tray(
         } else if let Some(pid) = ev.id.as_ref().strip_prefix("pack:") {
             Some(TrayAction::SwitchPack(pid.to_string()))
         } else if let Some(rest) = ev.id.as_ref().strip_prefix("pack_outfit:") {
-            rest.rsplit_once(':').and_then(|(pid, suffix)| {
-                let outfit = match suffix {
-                    "auto" => OutfitSetting::Auto,
-                    "default" => OutfitSetting::Default,
-                    "winter" => OutfitSetting::Winter,
-                    _ => return None,
-                };
-                Some(TrayAction::SwitchPackOutfit(pid.to_string(), outfit))
+            rest.rsplit_once(':').map(|(pid, suffix)| {
+                let outfit = OutfitSetting::from_str_id(suffix);
+                TrayAction::SwitchPackOutfit(pid.to_string(), outfit)
             })
         } else {
             None
@@ -520,6 +534,7 @@ pub fn init_tray(
     Ok(TrayHandle {
         _tray: tray,
         pack_submenu,
+        settings_submenu,
         hud_submenu,
         lang_submenu,
         pack_entries,
@@ -539,7 +554,6 @@ pub fn init_tray(
         item_focus,
         item_sleep,
         item_quota,
-        item_easter,
         item_reload,
         item_quit,
     })
@@ -564,9 +578,9 @@ fn populate_pack_submenu(
         let Ok(rig_raw) = src.read_to_string(&rig_rel) else {
             continue;
         };
-        let has_outfits = toml::from_str::<RigConfig>(&rig_raw)
-            .map(|r| r.has_winter_outfit())
-            .unwrap_or(false);
+        let Ok(rig) = toml::from_str::<RigConfig>(&rig_raw) else {
+            continue;
+        };
         let pid = pack.manifest.id.clone();
         let pname = pack.manifest.display_name(lang).to_string();
         let is_active = pid == config.active_pack;
@@ -576,7 +590,7 @@ fn populate_pack_submenu(
             pname
         };
         let menu_id = MenuId::new(format!("pack:{pid}"));
-        if has_outfits {
+        if rig.has_outfits() {
             let submenu = Submenu::new(label, true);
             let act_label = if is_active {
                 format!("✓ {}", s.pack_active_now)
@@ -588,32 +602,39 @@ fn populate_pack_submenu(
             let _ = submenu.append(&PredefinedMenuItem::separator());
 
             let cur_outfit = config.outfit_for_pack(&pid);
-            let make_outfit_item = |setting: OutfitSetting, suffix: &str, base: &str| {
-                let oid = MenuId::new(format!("pack_outfit:{pid}:{suffix}"));
+            let mut outfit_items = Vec::new();
+            let mut push_outfit = |setting: OutfitSetting, lbl: OutfitMenuLabel| {
+                let oid = MenuId::new(format!("pack_outfit:{pid}:{}", setting.as_str()));
+                let base = lbl.text(lang);
                 let ol = if cur_outfit == setting {
                     format!("✓ {base}")
                 } else {
-                    base.to_string()
+                    base
                 };
-                MenuItem::with_id(oid, ol, true, None)
+                let mi = MenuItem::with_id(oid, ol, true, None);
+                let _ = submenu.append(&mi);
+                outfit_items.push((setting, lbl, mi));
             };
-            let mi_auto = make_outfit_item(OutfitSetting::Auto, "auto", s.outfit_auto);
-            let mi_def = make_outfit_item(OutfitSetting::Default, "default", s.outfit_default);
-            let mi_win = make_outfit_item(OutfitSetting::Winter, "winter", s.outfit_winter);
-            let _ = submenu.append(&mi_auto);
-            let _ = submenu.append(&mi_def);
-            let _ = submenu.append(&mi_win);
+
+            if rig.has_winter_outfit() {
+                push_outfit(OutfitSetting::Auto, OutfitMenuLabel::SeasonalAuto);
+                push_outfit(OutfitSetting::Default, OutfitMenuLabel::SeasonalDefault);
+                push_outfit(OutfitSetting::Winter, OutfitMenuLabel::SeasonalWinter);
+            } else {
+                push_outfit(OutfitSetting::Auto, OutfitMenuLabel::ModelAuto);
+                push_outfit(OutfitSetting::Default, OutfitMenuLabel::OriginalDefault);
+                for spec in rig.outfits {
+                    let setting = OutfitSetting::from_str_id(&spec.id);
+                    push_outfit(setting, OutfitMenuLabel::Named(spec));
+                }
+            }
 
             let _ = pack_submenu.append(&submenu);
             pack_entries.push(PackMenuEntry::WithOutfits {
                 manifest: pack.manifest,
                 submenu,
                 activate_item,
-                outfit_items: [
-                    (OutfitSetting::Auto, mi_auto),
-                    (OutfitSetting::Default, mi_def),
-                    (OutfitSetting::Winter, mi_win),
-                ],
+                outfit_items,
             });
         } else {
             let item = MenuItem::with_id(menu_id, label, true, None);

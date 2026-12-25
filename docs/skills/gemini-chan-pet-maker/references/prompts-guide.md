@@ -24,9 +24,9 @@ Check visually: 2.0–2.2 head ratio? Accurate hair/hat/eyes? No uncanny adult t
 ## 2. Body Parts Sheet (`3x2`, pass Concept Sheet as reference)
 
 > "2D game Live2D-style cutout puppet parts sheet on a pure solid flat `#00FF00` neon green background (zero shadows, zero text, zero grid lines), matching the exact art style, colors, and 2.15-head SD chibi proportions of the concept reference. Arrange cleanly in a 3 columns x 2 rows invisible grid with generous empty green gutters:
-> Row 1 Col 1: headless upper torso + outfit from collar to hem, including a clean vertical neck stub extending upward cleanly so a separate head sits over it. Zero head, zero arms, zero hands, zero back hair.
-> Row 1 Col 2: standing left leg and standing right leg drawn side-by-side with wide gap between them, knee-down shoes/boots cleanly separated.
-> Row 1 Col 3: left arm and right arm cleanly separated side-by-side in neutral downward relaxed sleeves/gloves.
+> Row 1 Col 1: headless upper torso + outfit from collar to hem, with a VERY SHORT minimal neck root tucked into the collar (NO tall exposed mannequin neck — the head sits directly over the collar!). High chibi waistline (~30% down from collar), compact torso (chin-to-hem ≤ 0.7× head height), shoulder width narrower than the face. Zero head, zero arms, zero hands, zero back hair.
+> Row 1 Col 2: standing left leg and standing right leg drawn side-by-side with wide gap between them, compact short chibi legs and rounded shoes cleanly separated.
+> Row 1 Col 3: left arm and right arm cleanly separated side-by-side — SHORT rounded chibi arms/sleeves (≤ 0.5× head height) slightly tucked with cute rounded hands, NOT long straight downward adult arms.
 > Row 2 Col 1: back hair layer only (flowing lower hair silhouette visible behind the torso/head), NO face, NO front bangs.
 > Row 2 Col 2: left front side-hair lock (ponytail/curl/twin-tail) and right front side-hair lock separated side-by-side with clear gap.
 > Row 2 Col 3: back cape/cloak OR plush tail silhouette alone behind the body (no torso inside)."
@@ -39,8 +39,8 @@ Check visually: 2.0–2.2 head ratio? Accurate hair/hat/eyes? No uncanny adult t
 
 > "Cutout chibi sprite sheet on a pure solid flat `#00FF00` neon green background (zero text, zero grid lines, zero shadows), matching the exact concept reference scale and line thickness, arranged in 3 columns x 2 rows with generous green margins:
 > Row 1 Col 1: character hat or headgear / left+right ears separated clearly side-by-side.
-> Row 1 Col 2: seated torso outfit alone (chest to hips sitting posture, INCLUDING neck stub extending upward cleanly, NO head, NO arms, NO separate lower legs below knee). If the character wears a cloak/coat while sitting, integrate it cleanly onto this seated torso silhouette.
-> Row 1 Col 3: seated left leg and seated right leg (or compact crossed-leg pair if crossing legs — keep combined if inseparable silhouette!).
+> Row 1 Col 2: seated torso outfit alone (chest to hips sitting posture, VERY SHORT minimal neck root tucked into collar — NO tall exposed neck!, high chibi waist, compact torso, NO head, NO arms, NO separate lower legs below knee). If the character wears a cloak/coat while sitting, integrate it cleanly onto this seated torso silhouette.
+> Row 1 Col 3: seated left leg and seated right leg — **STRICT FRONT-FACING VIEW** (narrow vertical knee-down calves + socks + shoes, ~1:2.5 width:height each, NOT wide side-profile thighs; keep combined only if inseparable crossed-leg silhouette!).
 > Row 2 Col 1: top ahoge / signature hair ornament / star hair clip alone cleanly isolated.
 > Row 2 Col 2: signature floating emblem / side pocket watch / feather accent (or omit if unused).
 > Row 2 Col 3: left/right extra side curl or leave clean empty solid `#00FF00`."
@@ -143,5 +143,19 @@ Check visually: 2.0–2.2 head ratio? Accurate hair/hat/eyes? No uncanny adult t
 > "Edit the attached reference image by changing ONLY the two open eyes into gently closed downward-curved blinking anime eyelids matching her lash style and rosy cheeks. Keep EVERY other detail (hair, hands, outfit, straight flat clinging edge, framing, scale) IDENTICAL on pure flat `#00FF00` neon green."
 *After generation, composite ONLY the eyes onto the base sprite using `gemini-chan.exe blend-blink`.*
 
-### 10E. Farewell Pose (`1:1`, pass Concept Sheet)
+## 10E. Farewell Pose (`1:1`, pass Concept Sheet)
 > "Single full-body chibi farewell pose of [CHARACTER_NAME] smiling warmly and waving goodbye with one hand raised, matching exact concept proportions and outfit, on pure flat `#00FF00` neon green (zero text, zero shadows, NO green inside art)."
+
+---
+
+## 11. Outfit Variant Body Parts (Silhouette-Locked Reference Editing)
+
+When adding `[[outfits]]` skins that share a pack's base skeleton (`rig.toml`), **DO NOT** generate body parts from scratch (models will drift in waist height, neck length, sleeve thickness, tail curvature, and seated-leg perspective). Instead:
+1. Build a **base-parts template collage** on pure `#00FF00` green (`torso_outfit`, `sit_body`, `arm_left`, `sit_leg_left` in a 2×2 grid, plus a separate single `tail` template) directly from the base pack's PNGs.
+2. Pass **both** the template collage AND the outfit's approved concept art to `image-generator`, instructing a **direct silhouette-locked outfit reskin**:
+   - Keep the exact collar height (minimal neck stub), high chibi waistline (~30% from collar), skirt spread, slim sleeve angle/length, and **narrow front-facing** `sit_leg_left` (~1:2.5 width:height).
+   - Keep `tail` as a slender horizontal S-curve matching the base tail's width:height (~2.15:1) and fur thickness (never a tall thick J/U-hook).
+3. Normalize outfits by **internal keypoints & area** (not blind bounding-box height/width locking):
+   - Verify torso collar-to-waist ratio matches base.
+   - Normalize `tail` by opaque pixel area so rendered tail mass stays within ±15% of base.
+   - Check assembled standing & sitting previews with `head ≥ 48%` of total height, `chin→shoulder ≤ 0.10 H`, `arm ≤ 0.55 H`, and run `validate-pack`.
